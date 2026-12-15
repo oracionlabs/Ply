@@ -270,8 +270,7 @@ struct SettingsView: View {
                         Text(style.title).tag(style)
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                .pickerStyle(.menu)
 
                 Divider().opacity(0.4)
 

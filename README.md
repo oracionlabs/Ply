@@ -1,36 +1,45 @@
 # Ply
 
-Free Mac window switcher from [OracionLabs](https://oracionlabs.com). Hold ⌘Tab
-to cycle **windows** with thumbnails, search, and focus history.
+Free Mac window switcher from [OracionLabs](https://oracionlabs.com).
 
-**Product page:** https://oracionlabs.com/ply/
+**Product:** https://oracionlabs.com/ply/  
+**Releases:** https://github.com/oracionlabs/Ply/releases
 
-Clean-room OracionLabs utility. Inspired by AltTab-style switching — not a fork
-and not affiliated with that project.
+Hold ⌘Tab to cycle **windows** (not just apps), with a Mac-style icon strip and a large preview underneath. Group by app, search while switching, dual monitors. No telemetry.
 
-## Download
+Clean-room OracionLabs app. Inspired by AltTab-style switching — not a fork and not affiliated with that project.
 
-Grab the latest zip from the [product page](https://oracionlabs.com/ply/), move
-`Ply.app` into Applications, then:
+## Install (Homebrew)
 
-1. Right-click → **Open** the first time (until builds are notarized).
-2. Enable **Input Monitoring**, **Accessibility**, and **Screen Recording** for Ply.
-3. **Relaunch** from the menu bar.
-4. Hold **⌘Tab** (⌥Tab works as a fallback).
+```bash
+brew tap oracionlabs/ply
+brew install --cask ply
+```
+
+Upgrade later:
+
+```bash
+brew update
+brew upgrade --cask ply
+```
+
+## Install (zip)
+
+1. Download the latest zip from [Releases](https://github.com/oracionlabs/Ply/releases).
+2. Move `Ply.app` into Applications.
+3. Right-click → **Open** the first time (not Apple-notarized yet).
+4. Enable **Input Monitoring**, **Accessibility**, and **Screen Recording**.
+5. Relaunch from the menu bar, then hold **⌘Tab**.
 
 ## Build from source
 
-Requires Command Line Tools (or Xcode) and macOS 15+.
+Requires Command Line Tools (or Xcode) and macOS 15+ (Apple silicon).
 
 ```bash
-cd ~/oracionlabs/Ply
 ./build.sh
 open /Applications/Ply.app
 ```
 
-`build.sh` compiles, signs with `Ply Local Signing` when available, and installs
-to `/Applications/Ply.app`.
-
 ## License
 
-Free for personal and commercial use. © OracionLabs.
+MIT © OracionLabs
