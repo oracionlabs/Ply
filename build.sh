@@ -27,6 +27,9 @@ swiftc -O \
   ${SOURCES[@]}
 
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
+if [[ -f "$ROOT/Resources/AppIcon.icns" ]]; then
+  cp "$ROOT/Resources/AppIcon.icns" "$RES/AppIcon.icns"
+fi
 
 # Prefer stable local identity so Screen Recording / Accessibility survive rebuilds.
 SIGN_ID="${PLY_SIGN_IDENTITY:-Ply Local Signing}"
@@ -42,9 +45,12 @@ xattr -cr "$APP" 2>/dev/null || true
 # Stable TCC path — update in place
 if [[ "${PLY_INSTALL_APPS:-1}" == "1" ]]; then
   echo "Installing /Applications/Ply.app…"
-  mkdir -p /Applications/Ply.app/Contents/MacOS
+  mkdir -p /Applications/Ply.app/Contents/MacOS /Applications/Ply.app/Contents/Resources
   cp "$MACOS/Ply" /Applications/Ply.app/Contents/MacOS/Ply
   cp "$APP/Contents/Info.plist" /Applications/Ply.app/Contents/Info.plist
+  if [[ -f "$RES/AppIcon.icns" ]]; then
+    cp "$RES/AppIcon.icns" /Applications/Ply.app/Contents/Resources/AppIcon.icns
+  fi
   codesign --force --deep --sign "$SIGN_ID" --identifier com.oracionlabs.Ply /Applications/Ply.app
   xattr -cr /Applications/Ply.app 2>/dev/null || true
 fi

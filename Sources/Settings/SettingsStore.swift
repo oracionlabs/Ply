@@ -74,7 +74,12 @@ final class SettingsStore: ObservableObject {
         midClickClose = d.object(forKey: Keys.midClickClose) as? Bool ?? true
         scrollToCycle = d.object(forKey: Keys.scrollToCycle) as? Bool ?? true
         groupByApp = d.object(forKey: Keys.groupByApp) as? Bool ?? true
-        style = SwitcherStyle(rawValue: d.string(forKey: Keys.style) ?? "") ?? .native
+        // Prefer native strip+preview; migrate blank/unknown values.
+        if let raw = d.string(forKey: Keys.style), let parsed = SwitcherStyle(rawValue: raw) {
+            style = parsed
+        } else {
+            style = .native
+        }
         defaultFilter = DefaultFilter(rawValue: d.string(forKey: Keys.defaultFilter) ?? "") ?? .allWindows
         blacklist = d.stringArray(forKey: Keys.blacklist)
             ?? ["com.omnissa", "com.vmware.horizon", "com.sshwing"]

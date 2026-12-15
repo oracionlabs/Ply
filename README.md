@@ -40,6 +40,19 @@ Requires Command Line Tools (or Xcode) and macOS 15+ (Apple silicon).
 open /Applications/Ply.app
 ```
 
+## Release (maintainers)
+
+Bumps version (optional), builds, uploads a GitHub release, updates the Homebrew
+cask SHA, and refreshes the landing-page zip constants:
+
+```bash
+./scripts/release.sh          # current Info.plist version
+./scripts/release.sh 1.1.1    # set version then release
+```
+
+Needs `gh` authenticated as OracionLabs and the sibling repos
+`../homepage` + `../homebrew-ply`. Then commit/push homepage if prompted.
+
 ## License
 
 MIT © OracionLabs
