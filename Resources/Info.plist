@@ -8,28 +8,28 @@
 	<string>Ply</string>
 	<key>CFBundleExecutable</key>
 	<string>Ply</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.oracionlabs.Ply</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
 	<string>Ply</string>
-	<key>CFBundleIconFile</key>
-	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.1.0</string>
+	<string>1.1.1</string>
 	<key>CFBundleVersion</key>
-	<string>110</string>
-	<key>LSUIElement</key>
-	<true/>
+	<string>111</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
-	<key>NSHighResolutionCapable</key>
+	<key>LSUIElement</key>
 	<true/>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>Ply uses Accessibility to raise the exact window you select.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Ply uses Screen Recording only for live window preview thumbnails while the switcher is open.</string>
 </dict>
