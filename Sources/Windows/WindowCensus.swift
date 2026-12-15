@@ -1,0 +1,345 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+
+enum WindowCensus {
+    private static let noisyBundlePrefixes = [
+        "com.omnissa",
+        "com.vmware.horizon",
+        "com.vmware.rtav",
+        "com.sshwing",
+        "io.sshwing",
+    ]
+
+    static func enumerate(
+        settings: SettingsStore,
+        frontAppOnly: Bool,
+        excludeBundleID: String,
+        activeScreen: NSScreen
+    ) -> [WindowModel] {
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let forceFrontApp = frontAppOnly || settings.defaultFilter == .frontApp
+        let displayOnly = settings.currentDisplayOnly || settings.defaultFilter == .currentDisplay
+        var results: [WindowModel] = []
+        var seen = Set<CGWindowID>()
+
+        // Include off-screen (other Spaces) when enabled.
+        let options: CGWindowListOption = settings.includeOtherSpaces
+            ? [.excludeDesktopElements]
+            : [.optionOnScreenOnly, .excludeDesktopElements]
+
+        guard let info = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            PlyLog.write("census: nil window list")
+            return []
+        }
+
+        let activeFrame = activeScreen.frame
+
+        for entry in info {
+            guard let windowID = uint32(entry[kCGWindowNumber as String]),
+                  let pidValue = int32(entry[kCGWindowOwnerPID as String]),
+                  let layer = intValue(entry[kCGWindowLayer as String]),
+                  layer == 0
+            else { continue }
+
+            let pid = pid_t(pidValue)
+            guard let app = NSRunningApplication(processIdentifier: pid) else { continue }
+            if app.bundleIdentifier == excludeBundleID { continue }
+            if app.activationPolicy != .regular { continue }
+            if settings.isBlacklisted(bundleID: app.bundleIdentifier) { continue }
+            if forceFrontApp, let frontPID, pid != frontPID { continue }
+
+            let alpha = doubleValue(entry[kCGWindowAlpha as String]) ?? 1
+            if alpha < 0.05 { continue }
+
+            let frame = rect(from: entry[kCGWindowBounds as String] as? [String: Any])
+            if frame.width < 80 || frame.height < 60 { continue }
+
+            let onScreen = (entry[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue
+                ?? (entry[kCGWindowIsOnscreen as String] as? Bool)
+                ?? true
+            let onOtherSpace = !onScreen
+            if onOtherSpace && !settings.includeOtherSpaces { continue }
+
+            if displayOnly && onScreen {
+                let center = CGPoint(x: frame.midX, y: frame.midY)
+                // CGWindow bounds are in Cocoa-ish global space with origin bottom-left.
+                if !activeFrame.contains(center) && !activeFrame.intersects(frame) {
+                    continue
+                }
+            }
+
+            let rawTitle = entry[kCGWindowName as String] as? String ?? ""
+            let owner = entry[kCGWindowOwnerName as String] as? String ?? app.localizedName ?? "App"
+            if shouldSkip(title: rawTitle, owner: owner, frame: frame, bundleID: app.bundleIdentifier) {
+                continue
+            }
+
+            let hidden = app.isHidden
+            if hidden && !settings.includeHidden { continue }
+
+            let title = rawTitle.isEmpty ? owner : rawTitle
+            let ax = AXUIElementCreateApplication(pid)
+            let axWindow = bestAXWindow(in: ax, matching: frame, title: rawTitle)
+            if let axWindow, let role = axString(axWindow, kAXRoleAttribute), role == kAXSheetRole {
+                continue
+            }
+
+            seen.insert(windowID)
+            results.append(
+                WindowModel(
+                    windowID: windowID,
+                    pid: pid,
+                    bundleID: app.bundleIdentifier,
+                    appName: owner,
+                    title: title,
+                    frame: frame,
+                    minimized: false,
+                    hidden: hidden,
+                    onOtherSpace: onOtherSpace,
+                    axElement: axWindow
+                )
+            )
+        }
+
+        if settings.includeMinimized {
+            for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+                if app.bundleIdentifier == excludeBundleID { continue }
+                if settings.isBlacklisted(bundleID: app.bundleIdentifier) { continue }
+                if forceFrontApp, let frontPID, app.processIdentifier != frontPID { continue }
+                if isNoisy(bundleID: app.bundleIdentifier) { continue }
+                let axApp = AXUIElementCreateApplication(app.processIdentifier)
+                for axWindow in axWindows(in: axApp) {
+                    guard isMinimized(axWindow) else { continue }
+                    let title = axString(axWindow, kAXTitleAttribute) ?? app.localizedName ?? "Window"
+                    var hasher = Hasher()
+                    hasher.combine(app.processIdentifier)
+                    hasher.combine(title)
+                    let synthetic = CGWindowID(0x8000_0000)
+                        | CGWindowID(UInt32(bitPattern: Int32(hasher.finalize() & 0x7FFF_FFFF)))
+                    if seen.contains(synthetic) { continue }
+                    seen.insert(synthetic)
+                    results.append(
+                        WindowModel(
+                            windowID: synthetic,
+                            pid: app.processIdentifier,
+                            bundleID: app.bundleIdentifier,
+                            appName: app.localizedName ?? "App",
+                            title: title,
+                            frame: .zero,
+                            minimized: true,
+                            hidden: app.isHidden,
+                            onOtherSpace: false,
+                            axElement: axWindow
+                        )
+                    )
+                }
+            }
+        }
+
+        let beforeDedupe = results.count
+        results = collapseNoisyApps(results)
+        results = dedupe(results)
+        PlyLog.write(
+            "census: \(results.count) (from \(beforeDedupe), spaces=\(settings.includeOtherSpaces) displayOnly=\(displayOnly) front=\(forceFrontApp))"
+        )
+        return results
+    }
+
+    private static func shouldSkip(title: String, owner: String, frame: CGRect, bundleID: String?) -> Bool {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("Item-0") || t == "Focus Proxy" { return true }
+        if t.lowercased().contains("touch bar") { return true }
+        // Menubar / HUD / tiny chrome that CG reports as layer 0.
+        if frame.height > 0, frame.height < 48, frame.width < 900 { return true }
+        if t.isEmpty && frame.width * frame.height < 180_000 { return true }
+        if isNoisy(bundleID: bundleID), (t.isEmpty || t == owner), frame.width < 500 || frame.height < 350 {
+            return true
+        }
+        return false
+    }
+
+    private static func isNoisy(bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        let lower = bundleID.lowercased()
+        return noisyBundlePrefixes.contains { lower.hasPrefix($0) }
+            || lower.contains("horizon")
+            || lower.contains("sshwing")
+            || lower.contains("omnissa")
+    }
+
+    private static func collapseNoisyApps(_ windows: [WindowModel]) -> [WindowModel] {
+        var kept: [WindowModel] = []
+        var noisyByApp: [String: [WindowModel]] = [:]
+        for window in windows {
+            let key = window.bundleID ?? "pid:\(window.pid)"
+            if isNoisy(bundleID: window.bundleID) {
+                noisyByApp[key, default: []].append(window)
+            } else {
+                kept.append(window)
+            }
+        }
+        for (_, group) in noisyByApp {
+            let sorted = group.sorted {
+                ($0.frame.width * $0.frame.height) > ($1.frame.width * $1.frame.height)
+            }
+            kept.append(contentsOf: sorted.prefix(2))
+        }
+        let order = Dictionary(uniqueKeysWithValues: windows.enumerated().map { ($0.element.windowID, $0.offset) })
+        return kept.sorted { (order[$0.windowID] ?? 0) < (order[$1.windowID] ?? 0) }
+    }
+
+    /// Collapse CG twins (Chrome/Electron/etc. often emit 2+ layer-0 windows per tab).
+    private static func dedupe(_ windows: [WindowModel]) -> [WindowModel] {
+        var out: [WindowModel] = []
+        for window in windows {
+            if let idx = out.firstIndex(where: { isSameVisualWindow($0, window) }) {
+                if prefer(window, over: out[idx]) {
+                    out[idx] = window
+                }
+                continue
+            }
+            out.append(window)
+        }
+        return out
+    }
+
+    private static func isSameVisualWindow(_ a: WindowModel, _ b: WindowModel) -> Bool {
+        guard a.pid == b.pid else { return false }
+        if a.windowID == b.windowID { return true }
+
+        let ta = normalizedTitle(a.title, appName: a.appName)
+        let tb = normalizedTitle(b.title, appName: b.appName)
+
+        // Same meaningful title → same tab/window, even if CG sizes differ by a few px.
+        if !ta.isEmpty, ta == tb { return true }
+
+        // Overlapping frames: untitled twin, or app-name placeholder next to the real title.
+        if framesOverlap(a.frame, b.frame) {
+            if ta.isEmpty || tb.isEmpty { return true }
+            if ta == normalizedTitle(a.appName, appName: "") || tb == normalizedTitle(b.appName, appName: "") {
+                return true
+            }
+            // Near-identical bounds (shadow / content split).
+            if similarSize(a.frame, b.frame) { return true }
+        }
+
+        // Minimized synthetic vs live CG entry for the same title.
+        if a.minimized != b.minimized, !ta.isEmpty, ta == tb { return true }
+
+        return false
+    }
+
+    private static func prefer(_ a: WindowModel, over b: WindowModel) -> Bool {
+        // Prefer real on-screen captures over minimized placeholders.
+        if a.minimized != b.minimized { return !a.minimized }
+        if a.onOtherSpace != b.onOtherSpace { return !a.onOtherSpace }
+
+        let ta = normalizedTitle(a.title, appName: a.appName)
+        let tb = normalizedTitle(b.title, appName: b.appName)
+        let aGeneric = ta.isEmpty || ta == normalizedTitle(a.appName, appName: "")
+        let bGeneric = tb.isEmpty || tb == normalizedTitle(b.appName, appName: "")
+        if aGeneric != bGeneric { return !aGeneric }
+
+        let areaA = a.frame.width * a.frame.height
+        let areaB = b.frame.width * b.frame.height
+        if abs(areaA - areaB) > 4_000 { return areaA > areaB }
+
+        // Keep the first (frontmost / MRU) entry we already have.
+        return false
+    }
+
+    private static func normalizedTitle(_ title: String, appName: String) -> String {
+        var t = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if t.isEmpty { return "" }
+        let app = appName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !app.isEmpty, t == app { return "" }
+        // Strip common “ - AppName” suffixes so “Report - Chrome” ≈ “Report”.
+        if !app.isEmpty, t.hasSuffix(" - \(app)") {
+            t = String(t.dropLast(app.count + 3)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return t
+    }
+
+    private static func framesOverlap(_ a: CGRect, _ b: CGRect) -> Bool {
+        if a.isEmpty || b.isEmpty { return false }
+        let inter = a.intersection(b)
+        guard !inter.isNull, inter.width > 0, inter.height > 0 else { return false }
+        let interArea = inter.width * inter.height
+        let minArea = min(a.width * a.height, b.width * b.height)
+        guard minArea > 1 else { return false }
+        return interArea / minArea >= 0.55
+    }
+
+    private static func similarSize(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.width - b.width) <= 24 && abs(a.height - b.height) <= 24
+    }
+
+    private static func uint32(_ value: Any?) -> UInt32? {
+        if let n = value as? NSNumber { return n.uint32Value }
+        if let u = value as? UInt32 { return u }
+        if let i = value as? Int { return UInt32(i) }
+        return nil
+    }
+
+    private static func int32(_ value: Any?) -> Int32? {
+        if let n = value as? NSNumber { return n.int32Value }
+        if let i = value as? Int32 { return i }
+        if let i = value as? Int { return Int32(i) }
+        return nil
+    }
+
+    private static func intValue(_ value: Any?) -> Int? {
+        if let n = value as? NSNumber { return n.intValue }
+        if let i = value as? Int { return i }
+        return nil
+    }
+
+    private static func doubleValue(_ value: Any?) -> Double? {
+        if let n = value as? NSNumber { return n.doubleValue }
+        if let d = value as? Double { return d }
+        return nil
+    }
+
+    private static func rect(from dict: [String: Any]?) -> CGRect {
+        guard let dict else { return .zero }
+        return CGRect(
+            x: doubleValue(dict["X"]) ?? 0,
+            y: doubleValue(dict["Y"]) ?? 0,
+            width: doubleValue(dict["Width"]) ?? 0,
+            height: doubleValue(dict["Height"]) ?? 0
+        )
+    }
+
+    private static func axWindows(in app: AXUIElement) -> [AXUIElement] {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement]
+        else { return [] }
+        return windows
+    }
+
+    private static func bestAXWindow(in app: AXUIElement, matching frame: CGRect, title: String) -> AXUIElement? {
+        let windows = axWindows(in: app)
+        if !title.isEmpty, let match = windows.first(where: { axString($0, kAXTitleAttribute) == title }) {
+            return match
+        }
+        return windows.first
+    }
+
+    private static func isMinimized(_ element: AXUIElement) -> Bool {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, kAXMinimizedAttribute as CFString, &value) == .success,
+              let number = value as? NSNumber
+        else { return false }
+        return number.boolValue
+    }
+
+    private static func axString(_ element: AXUIElement, _ attribute: String) -> String? {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
+            return nil
+        }
+        return value as? String
+    }
+}

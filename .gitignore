@@ -1,0 +1,8 @@
+Ply.app/
+*.app/
+.DS_Store
+*.xcuserstate
+DerivedData/
+.build/
+*.zip
+*.dmg

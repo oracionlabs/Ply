@@ -1,0 +1,175 @@
+import AppKit
+import SwiftUI
+
+final class AppController {
+    static let shared = AppController()
+
+    let settings = SettingsStore()
+    private let carbon = CarbonHotkeys()
+    private let eventTap = HotkeyTap()
+    private let switcher = SwitcherController()
+    private var settingsWindow: NSWindow?
+    private var onboardingWindow: NSWindow?
+    private var didPromptCmdTab = false
+
+    private init() {}
+
+    var hotkeyInstalled: Bool { carbon.isRegistered || eventTap.isInstalled }
+    var carbonReady: Bool { carbon.isRegistered }
+    var cmdTabReady: Bool { eventTap.isInstalled }
+
+    func start() {
+        PlyLog.write(
+            "start ax=\(Permissions.accessibilityTrusted) listen=\(Permissions.listenEventAllowed) screen=\(Permissions.screenCaptureAllowed)"
+        )
+
+        WindowHistory.shared.start()
+
+        carbon.onOpenAll = { [weak self] in self?.beginSession(frontAppOnly: false) }
+        carbon.onOpenFrontApp = { [weak self] in self?.beginSession(frontAppOnly: true) }
+        carbon.onCycle = { [weak self] delta in self?.switcher.cycle(by: delta) }
+        carbon.onCommit = { [weak self] in
+            self?.switcher.commit()
+            self?.carbon.noteSessionEnded()
+        }
+        carbon.onCancel = { [weak self] in
+            self?.switcher.cancel()
+            self?.carbon.noteSessionEnded()
+        }
+        carbon.onSearchChar = { [weak self] ch in self?.switcher.appendSearch(ch) }
+        if settings.enableOptionTab { carbon.start() }
+
+        eventTap.onSessionStart = { [weak self] mode in
+            self?.beginSession(frontAppOnly: mode == .frontApp)
+        }
+        eventTap.onCycle = { [weak self] delta in self?.switcher.cycle(by: delta) }
+        eventTap.onCycleWithinApp = { [weak self] delta in self?.switcher.cycleWithinApp(by: delta) }
+        eventTap.onCommit = { [weak self] in self?.switcher.commit() }
+        eventTap.onCancel = { [weak self] in self?.switcher.cancel() }
+        eventTap.onSearchChar = { [weak self] ch in self?.switcher.appendSearch(ch) }
+        eventTap.onInstalled = { PlyLog.write("⌘Tab ready") }
+        if settings.enableCmdTab { eventTap.start() }
+
+        switcher.onSessionEnded = { [weak self] in
+            self?.carbon.noteSessionEnded()
+        }
+
+        // Screen Recording must be requested from this process so TCC binds to /Applications/Ply.app.
+        if !Permissions.screenCaptureAllowed {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                Permissions.requestScreenCapture()
+            }
+        }
+
+        if !settings.onboardingDone {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.showOnboarding()
+            }
+        } else if settings.enableCmdTab && !eventTap.isInstalled && !didPromptCmdTab {
+            didPromptCmdTab = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                FixCmdTab.run()
+            }
+        } else if eventTap.isInstalled && !Permissions.accessibilityTrusted {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                FixAccessibility.run()
+            }
+        }
+    }
+
+    func stop() {
+        carbon.stop()
+        eventTap.stop()
+        switcher.cancel()
+        WindowHistory.shared.stop()
+    }
+
+    func testSwitcher() {
+        beginSession(frontAppOnly: false)
+    }
+
+    func showSettings() {
+        if let existing = settingsWindow {
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate()
+            return
+        }
+        let root = SettingsView(
+            store: settings,
+            carbonReady: { [weak self] in self?.carbon.isRegistered ?? false },
+            cmdTabReady: { [weak self] in self?.eventTap.isInstalled ?? false },
+            onRequestAX: { Permissions.requestAccessibility() },
+            onRequestListen: { Permissions.requestListenEvent() },
+            onRequestSC: { Permissions.requestScreenCapture() },
+            onOpenAXSettings: { Permissions.openAccessibilitySettings() },
+            onOpenListenSettings: { Permissions.openListenEventSettings() },
+            onOpenSCSettings: { Permissions.openScreenCaptureSettings() },
+            onFixCmdTab: { FixCmdTab.run() },
+            onTest: { [weak self] in self?.testSwitcher() },
+            onRestartHotkeys: { [weak self] in self?.restartHotkeys() }
+        )
+        let hosting = NSHostingController(rootView: root)
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "Ply Settings"
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.setContentSize(NSSize(width: 820, height: 600))
+        window.minSize = NSSize(width: 720, height: 480)
+        window.center()
+        window.isReleasedWhenClosed = false
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        settingsWindow = window
+    }
+
+    func showOnboarding() {
+        if onboardingWindow != nil { return }
+        let root = OnboardingView(
+            store: settings,
+            onDone: { [weak self] in
+                self?.settings.onboardingDone = true
+                self?.onboardingWindow?.close()
+                self?.onboardingWindow = nil
+                self?.showSettings()
+            }
+        )
+        let hosting = NSHostingController(rootView: root)
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "Welcome to Ply"
+        window.styleMask = [.titled, .closable]
+        window.setContentSize(NSSize(width: 480, height: 420))
+        window.center()
+        window.isReleasedWhenClosed = false
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        onboardingWindow = window
+    }
+
+    private func restartHotkeys() {
+        carbon.stop()
+        eventTap.stop()
+        if settings.enableOptionTab { carbon.start() }
+        if settings.enableCmdTab { eventTap.start() }
+    }
+
+    private func beginSession(frontAppOnly: Bool) {
+        let raw = WindowCensus.enumerate(
+            settings: settings,
+            frontAppOnly: frontAppOnly,
+            excludeBundleID: Bundle.main.bundleIdentifier ?? "com.oracionlabs.Ply",
+            activeScreen: SwitcherPanel.activeScreen()
+        )
+        let windows = WindowHistory.shared.ranked(raw)
+        guard !windows.isEmpty else {
+            PlyLog.write("beginSession: no windows")
+            carbon.noteSessionEnded()
+            eventTap.abortSession()
+            return
+        }
+        switcher.begin(windows: windows, settings: settings)
+    }
+}
+
+enum SwitcherMode {
+    case all
+    case frontApp
+}

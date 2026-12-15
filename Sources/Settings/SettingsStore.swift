@@ -1,0 +1,127 @@
+import AppKit
+import Combine
+import Foundation
+
+final class SettingsStore: ObservableObject {
+    private enum Keys {
+        static let includeMinimized = "includeMinimized"
+        static let includeHidden = "includeHidden"
+        static let includeOtherSpaces = "includeOtherSpaces"
+        static let currentDisplayOnly = "currentDisplayOnly"
+        static let livePreview = "livePreview"
+        static let hoverSelects = "hoverSelects"
+        static let hoverRaises = "hoverRaises"
+        static let showTitles = "showTitles"
+        static let showAppBadge = "showAppBadge"
+        static let enableCmdTab = "enableCmdTab"
+        static let enableOptionTab = "enableOptionTab"
+        static let midClickClose = "midClickClose"
+        static let scrollToCycle = "scrollToCycle"
+        static let style = "switcherStyle"
+        static let tileSize = "tileSizePreset"
+        static let defaultFilter = "defaultFilter"
+        static let blacklist = "appBlacklist"
+        static let onboardingDone = "onboardingDone"
+        static let sizeByDisplay = "sizeByDisplay"
+        static let groupByApp = "groupByApp"
+    }
+
+    @Published var includeMinimized: Bool { didSet { save(includeMinimized, Keys.includeMinimized) } }
+    @Published var includeHidden: Bool { didSet { save(includeHidden, Keys.includeHidden) } }
+    @Published var includeOtherSpaces: Bool { didSet { save(includeOtherSpaces, Keys.includeOtherSpaces) } }
+    @Published var currentDisplayOnly: Bool { didSet { save(currentDisplayOnly, Keys.currentDisplayOnly) } }
+    @Published var livePreview: Bool { didSet { save(livePreview, Keys.livePreview) } }
+    @Published var hoverSelects: Bool { didSet { save(hoverSelects, Keys.hoverSelects) } }
+    @Published var hoverRaises: Bool { didSet { save(hoverRaises, Keys.hoverRaises) } }
+    @Published var showTitles: Bool { didSet { save(showTitles, Keys.showTitles) } }
+    @Published var showAppBadge: Bool { didSet { save(showAppBadge, Keys.showAppBadge) } }
+    @Published var enableCmdTab: Bool { didSet { save(enableCmdTab, Keys.enableCmdTab) } }
+    @Published var enableOptionTab: Bool { didSet { save(enableOptionTab, Keys.enableOptionTab) } }
+    @Published var midClickClose: Bool { didSet { save(midClickClose, Keys.midClickClose) } }
+    @Published var scrollToCycle: Bool { didSet { save(scrollToCycle, Keys.scrollToCycle) } }
+    @Published var style: SwitcherStyle {
+        didSet { UserDefaults.standard.set(style.rawValue, forKey: Keys.style) }
+    }
+    @Published var tileSize: TileSizePreset {
+        didSet {
+            UserDefaults.standard.set(tileSize.rawValue, forKey: Keys.tileSize)
+            rememberSizeForCurrentDisplays()
+        }
+    }
+    @Published var defaultFilter: DefaultFilter {
+        didSet { UserDefaults.standard.set(defaultFilter.rawValue, forKey: Keys.defaultFilter) }
+    }
+    @Published var blacklist: [String] {
+        didSet { UserDefaults.standard.set(blacklist, forKey: Keys.blacklist) }
+    }
+    @Published var onboardingDone: Bool { didSet { save(onboardingDone, Keys.onboardingDone) } }
+    @Published var groupByApp: Bool { didSet { save(groupByApp, Keys.groupByApp) } }
+
+    init() {
+        let d = UserDefaults.standard
+        includeMinimized = d.object(forKey: Keys.includeMinimized) as? Bool ?? false
+        includeHidden = d.object(forKey: Keys.includeHidden) as? Bool ?? true
+        includeOtherSpaces = d.object(forKey: Keys.includeOtherSpaces) as? Bool ?? true
+        currentDisplayOnly = d.object(forKey: Keys.currentDisplayOnly) as? Bool ?? false
+        livePreview = d.object(forKey: Keys.livePreview) as? Bool ?? true
+        hoverSelects = d.object(forKey: Keys.hoverSelects) as? Bool ?? true
+        // Off by default — hover should not raise/activate apps unless asked.
+        hoverRaises = d.object(forKey: Keys.hoverRaises) as? Bool ?? false
+        showTitles = d.object(forKey: Keys.showTitles) as? Bool ?? true
+        showAppBadge = d.object(forKey: Keys.showAppBadge) as? Bool ?? true
+        enableCmdTab = d.object(forKey: Keys.enableCmdTab) as? Bool ?? true
+        enableOptionTab = d.object(forKey: Keys.enableOptionTab) as? Bool ?? true
+        midClickClose = d.object(forKey: Keys.midClickClose) as? Bool ?? true
+        scrollToCycle = d.object(forKey: Keys.scrollToCycle) as? Bool ?? true
+        groupByApp = d.object(forKey: Keys.groupByApp) as? Bool ?? true
+        style = SwitcherStyle(rawValue: d.string(forKey: Keys.style) ?? "") ?? .native
+        defaultFilter = DefaultFilter(rawValue: d.string(forKey: Keys.defaultFilter) ?? "") ?? .allWindows
+        blacklist = d.stringArray(forKey: Keys.blacklist)
+            ?? ["com.omnissa", "com.vmware.horizon", "com.sshwing"]
+        onboardingDone = d.bool(forKey: Keys.onboardingDone)
+
+        let map = d.dictionary(forKey: Keys.sizeByDisplay) as? [String: String] ?? [:]
+        let fingerprint = NSScreen.screens
+            .map { "\(Int($0.frame.width))x\(Int($0.frame.height))@\(Int($0.frame.minX))" }
+            .sorted()
+            .joined(separator: "|")
+        if let raw = map[fingerprint], let preset = TileSizePreset(rawValue: raw) {
+            tileSize = preset
+        } else {
+            tileSize = TileSizePreset(rawValue: d.string(forKey: Keys.tileSize) ?? "") ?? .large
+        }
+    }
+
+    func isBlacklisted(bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        let lower = bundleID.lowercased()
+        return blacklist.contains { lower.hasPrefix($0.lowercased()) || lower.contains($0.lowercased()) }
+    }
+
+    func addBlacklist(_ entry: String) {
+        let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !blacklist.contains(trimmed) else { return }
+        blacklist.append(trimmed)
+    }
+
+    func removeBlacklist(_ entry: String) {
+        blacklist.removeAll { $0 == entry }
+    }
+
+    private func save(_ value: Bool, _ key: String) {
+        UserDefaults.standard.set(value, forKey: key)
+    }
+
+    private func rememberSizeForCurrentDisplays() {
+        var map = UserDefaults.standard.dictionary(forKey: Keys.sizeByDisplay) as? [String: String] ?? [:]
+        map[displayFingerprint()] = tileSize.rawValue
+        UserDefaults.standard.set(map, forKey: Keys.sizeByDisplay)
+    }
+
+    private func displayFingerprint() -> String {
+        NSScreen.screens
+            .map { "\(Int($0.frame.width))x\(Int($0.frame.height))@\(Int($0.frame.minX))" }
+            .sorted()
+            .joined(separator: "|")
+    }
+}

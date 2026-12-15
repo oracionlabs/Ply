@@ -1,0 +1,595 @@
+import SwiftUI
+
+private enum SettingsPane: String, CaseIterable, Identifiable {
+    case general
+    case appearance
+    case behavior
+    case blacklist
+    case permissions
+    case about
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .appearance: return "Appearance"
+        case .behavior: return "Behavior"
+        case .blacklist: return "Blacklist"
+        case .permissions: return "Permissions"
+        case .about: return "About"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: return "keyboard"
+        case .appearance: return "rectangle.on.rectangle"
+        case .behavior: return "hand.point.up.left"
+        case .blacklist: return "eye.slash"
+        case .permissions: return "lock.shield"
+        case .about: return "info.circle"
+        }
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var store: SettingsStore
+    var carbonReady: () -> Bool
+    var cmdTabReady: () -> Bool
+    var onRequestAX: () -> Void
+    var onRequestListen: () -> Void
+    var onRequestSC: () -> Void
+    var onOpenAXSettings: () -> Void
+    var onOpenListenSettings: () -> Void
+    var onOpenSCSettings: () -> Void
+    var onFixCmdTab: () -> Void
+    var onTest: () -> Void
+    var onRestartHotkeys: () -> Void
+
+    @State private var pane: SettingsPane = .general
+    @State private var blacklistDraft = ""
+    @State private var axOn = false
+    @State private var listenOn = false
+    @State private var scOn = false
+    @State private var cmdTab = false
+    @State private var optionTab = false
+
+    var body: some View {
+        NavigationSplitView {
+            List(SettingsPane.allCases, selection: $pane) { item in
+                Label(item.title, systemImage: item.symbol)
+                    .tag(item)
+            }
+            .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 220)
+            .listStyle(.sidebar)
+        } detail: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    header
+                    detailContent
+                }
+                .padding(24)
+                .frame(maxWidth: 640, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(Color(nsColor: .windowBackgroundColor))
+        }
+        .navigationTitle(pane.title)
+        .frame(minWidth: 720, minHeight: 520)
+        .onAppear(perform: refresh)
+        .onReceive(Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()) { _ in
+            refresh()
+        }
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.18, green: 0.42, blue: 0.92),
+                                    Color(red: 0.10, green: 0.28, blue: 0.72),
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 52, height: 52)
+                    Image(systemName: "rectangle.on.rectangle")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ply")
+                        .font(.title2.weight(.semibold))
+                    Text(statusSummary)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Button("Test Switcher") { onTest() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+            }
+
+            HStack(spacing: 8) {
+                statusChip(
+                    title: "⌘Tab",
+                    ok: cmdTab,
+                    detail: cmdTab ? "Ready" : "Needs Input Monitoring"
+                )
+                statusChip(
+                    title: "⌥Tab",
+                    ok: optionTab,
+                    detail: optionTab ? "Ready" : "Off"
+                )
+                statusChip(
+                    title: "Previews",
+                    ok: scOn,
+                    detail: scOn ? "Screen Recording on" : "Screen Recording off"
+                )
+                statusChip(
+                    title: "Focus",
+                    ok: axOn,
+                    detail: axOn ? "Accessibility on" : "Accessibility off"
+                )
+            }
+        }
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+        )
+    }
+
+    private var statusSummary: String {
+        if cmdTab && axOn && scOn {
+            return "All systems ready"
+        }
+        if !cmdTab {
+            return "⌘Tab takeover needs Input Monitoring"
+        }
+        if !axOn {
+            return "Window focus needs Accessibility"
+        }
+        if !scOn {
+            return "Thumbnails need Screen Recording"
+        }
+        return "Check permissions"
+    }
+
+    private func statusChip(title: String, ok: Bool, detail: String) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(ok ? Color.green : Color.orange)
+                .frame(width: 7, height: 7)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                Text(detail)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
+    }
+
+    // MARK: - Panes
+
+    @ViewBuilder
+    private var detailContent: some View {
+        switch pane {
+        case .general:
+            generalPane
+        case .appearance:
+            appearancePane
+        case .behavior:
+            behaviorPane
+        case .blacklist:
+            blacklistPane
+        case .permissions:
+            permissionsPane
+        case .about:
+            aboutPane
+        }
+    }
+
+    private var generalPane: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            settingsCard(title: "Shortcuts", subtitle: "Hold the modifier, tap Tab to cycle, release to focus.") {
+                Toggle(isOn: $store.enableCmdTab) {
+                    settingLabel("⌘Tab takeover", "Replaces the system app switcher")
+                }
+                .onChange(of: store.enableCmdTab) { _, _ in onRestartHotkeys() }
+
+                Divider().opacity(0.4)
+
+                Toggle(isOn: $store.enableOptionTab) {
+                    settingLabel("⌥Tab fallback", "Works even when Input Monitoring is off")
+                }
+                .onChange(of: store.enableOptionTab) { _, _ in onRestartHotkeys() }
+
+                Divider().opacity(0.4)
+
+                LabeledContent("Default filter") {
+                    Picker("", selection: $store.defaultFilter) {
+                        ForEach(DefaultFilter.allCases) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(maxWidth: 200)
+                }
+
+                if !cmdTab {
+                    Divider().opacity(0.4)
+                    HStack {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text("⌘Tab isn’t installed yet.")
+                            .font(.subheadline)
+                        Spacer()
+                        Button("Fix ⌘Tab…") { onFixCmdTab() }
+                    }
+                }
+            }
+
+            settingsCard(title: "Tips", subtitle: nil) {
+                tipRow("Tab / ⇧Tab", "Cycle apps (or windows if ungrouped)")
+                tipRow("⌘`", "Next window inside the selected app")
+                tipRow("Type while open", "Filter by app or title")
+                tipRow("Esc", "Cancel without switching")
+                tipRow("Release ⌘ / ⌥", "Focus the highlighted window")
+            }
+        }
+    }
+
+    private var appearancePane: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            settingsCard(title: "Switcher style", subtitle: "How tiles look when you hold ⌘Tab.") {
+                Picker("Style", selection: $store.style) {
+                    ForEach(SwitcherStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                Divider().opacity(0.4)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Tile size")
+                        .font(.subheadline.weight(.medium))
+                    Picker("Tile size", selection: $store.tileSize) {
+                        ForEach(TileSizePreset.allCases) { size in
+                            Text(size.title).tag(size)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    Text("Remembered per display layout.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Divider().opacity(0.4)
+
+                Toggle(isOn: $store.showTitles) {
+                    settingLabel("Show titles", "Window name under each tile")
+                }
+                Divider().opacity(0.4)
+                Toggle(isOn: $store.showAppBadge) {
+                    settingLabel("Show app badge", "Small icon overlay on thumbnails")
+                }
+            }
+        }
+    }
+
+    private var behaviorPane: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            settingsCard(title: "Pointer", subtitle: "What happens when you move the mouse over tiles.") {
+                Toggle(isOn: $store.hoverSelects) {
+                    settingLabel("Hover selects window", "Move highlight without clicking")
+                }
+                Divider().opacity(0.4)
+                Toggle(isOn: $store.hoverRaises) {
+                    settingLabel("Raise window on hover", "Bring the hovered app forward while switching")
+                }
+                .disabled(!store.hoverSelects)
+                Text("Leave raise-on-hover off if you only want the highlight to move.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            settingsCard(title: "Keyboard preview", subtitle: nil) {
+                Toggle(isOn: $store.livePreview) {
+                    settingLabel("Raise window while Tab-cycling", "Preview the target as you press Tab")
+                }
+            }
+
+            settingsCard(title: "Which windows", subtitle: "Control what appears in the switcher.") {
+                Toggle(isOn: $store.groupByApp) {
+                    settingLabel("Group windows by app", "One icon per app; ⌘` cycles that app’s windows")
+                }
+                Divider().opacity(0.4)
+                Toggle(isOn: $store.includeMinimized) {
+                    settingLabel("Include minimized", "Show dock-minimized windows")
+                }
+                Divider().opacity(0.4)
+                Toggle(isOn: $store.includeHidden) {
+                    settingLabel("Include hidden apps", "Apps hidden with ⌘H")
+                }
+                Divider().opacity(0.4)
+                Toggle(isOn: $store.includeOtherSpaces) {
+                    settingLabel("Include other Spaces", "Best-effort for windows off this Space")
+                }
+                Divider().opacity(0.4)
+                Toggle(isOn: $store.currentDisplayOnly) {
+                    settingLabel("Current display only", "Ignore windows on other monitors")
+                }
+            }
+
+            settingsCard(title: "Extras", subtitle: nil) {
+                Toggle(isOn: $store.scrollToCycle) {
+                    settingLabel("Scroll wheel cycles", "Scroll over the switcher to move selection")
+                }
+                Divider().opacity(0.4)
+                Toggle(isOn: $store.midClickClose) {
+                    settingLabel("Middle-click closes", "Close a window from its tile")
+                }
+            }
+        }
+    }
+
+    private var blacklistPane: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            settingsCard(
+                title: "Hidden apps",
+                subtitle: "Bundle IDs or prefixes to keep out of the switcher. Horizon and SSHwing ship as defaults."
+            ) {
+                if store.blacklist.isEmpty {
+                    Text("No blacklisted apps.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 8)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(store.blacklist.enumerated()), id: \.element) { index, entry in
+                            HStack {
+                                Image(systemName: "app.dashed")
+                                    .foregroundStyle(.secondary)
+                                Text(entry)
+                                    .font(.body.monospaced())
+                                Spacer()
+                                Button {
+                                    store.removeBlacklist(entry)
+                                } label: {
+                                    Image(systemName: "minus.circle.fill")
+                                        .foregroundStyle(.red.opacity(0.85))
+                                }
+                                .buttonStyle(.plain)
+                                .help("Remove")
+                            }
+                            .padding(.vertical, 8)
+                            if index < store.blacklist.count - 1 {
+                                Divider().opacity(0.35)
+                            }
+                        }
+                    }
+                }
+
+                Divider().opacity(0.4)
+
+                HStack(spacing: 10) {
+                    TextField("com.example.app or prefix", text: $blacklistDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(addBlacklist)
+                    Button("Add") { addBlacklist() }
+                        .disabled(blacklistDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+
+    private var permissionsPane: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            settingsCard(title: "Required access", subtitle: "macOS only grants these to /Applications/Ply.app. After toggling, use Relaunch from the menu bar.") {
+                permissionCard(
+                    title: "Input Monitoring",
+                    detail: "Lets Ply intercept ⌘Tab",
+                    ok: listenOn,
+                    enable: {
+                        onRequestListen()
+                        refresh()
+                    },
+                    open: onOpenListenSettings
+                )
+                Divider().opacity(0.35)
+                permissionCard(
+                    title: "Accessibility",
+                    detail: "Focus, close, minimize, and zoom the chosen window",
+                    ok: axOn,
+                    enable: {
+                        onRequestAX()
+                        refresh()
+                    },
+                    open: onOpenAXSettings
+                )
+                Divider().opacity(0.35)
+                permissionCard(
+                    title: "Screen Recording",
+                    detail: "Thumbnail previews of each window",
+                    ok: scOn,
+                    enable: {
+                        onRequestSC()
+                        refresh()
+                    },
+                    open: onOpenSCSettings
+                )
+            }
+
+            if !cmdTab {
+                settingsCard(title: "⌘Tab", subtitle: nil) {
+                    HStack {
+                        Text("Event tap isn’t live yet.")
+                        Spacer()
+                        Button("Fix ⌘Tab…") { onFixCmdTab() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+        }
+    }
+
+    private var aboutPane: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            settingsCard(title: "Ply", subtitle: nil) {
+                LabeledContent("Version") {
+                    Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                        .foregroundStyle(.secondary)
+                }
+                Divider().opacity(0.35)
+                LabeledContent("Build") {
+                    Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—")
+                        .foregroundStyle(.secondary)
+                }
+                Divider().opacity(0.35)
+                LabeledContent("Privacy") {
+                    Text("No telemetry")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            settingsCard(title: "Notes", subtitle: nil) {
+                Text("Ply is a clean-room OracionLabs window switcher. Inspired by AltTab’s UX — not a fork.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    // MARK: - Building blocks
+
+    private func settingsCard<Content: View>(
+        title: String,
+        subtitle: String?,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                content()
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+        )
+    }
+
+    private func settingLabel(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func tipRow(_ key: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(key)
+                .font(.subheadline.weight(.medium))
+                .frame(width: 140, alignment: .leading)
+            Text(value)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+    }
+
+    private func permissionCard(
+        title: String,
+        detail: String,
+        ok: Bool,
+        enable: @escaping () -> Void,
+        open: @escaping () -> Void
+    ) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .font(.title2)
+                .foregroundStyle(ok ? Color.green : Color.orange)
+                .frame(width: 28)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body.weight(.semibold))
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            if ok {
+                Text("On")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.primary.opacity(0.06)))
+            } else {
+                Button("Enable") { enable() }
+                Button("Open Settings") { open() }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func addBlacklist() {
+        store.addBlacklist(blacklistDraft)
+        blacklistDraft = ""
+    }
+
+    private func refresh() {
+        axOn = Permissions.accessibilityTrusted
+        listenOn = Permissions.listenEventAllowed
+        scOn = Permissions.screenCaptureAllowed
+        cmdTab = cmdTabReady()
+        optionTab = carbonReady()
+    }
+}
