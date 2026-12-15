@@ -98,14 +98,21 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         heroStack.addArrangedSubview(heroPreview)
         heroStack.addArrangedSubview(windowChipRow)
 
+        let brandMark = NSTextField(labelWithString: "\(Brand.name) · \(Brand.company)")
+        brandMark.font = .monospacedSystemFont(ofSize: 10, weight: .semibold)
+        brandMark.textColor = .tertiaryLabelColor
+        brandMark.alignment = .center
+        brandMark.isSelectable = false
+
         rootStack.orientation = .vertical
         rootStack.alignment = .centerX
         rootStack.spacing = 12
-        rootStack.edgeInsets = NSEdgeInsets(top: 16, left: 18, bottom: 16, right: 18)
+        rootStack.edgeInsets = NSEdgeInsets(top: 16, left: 18, bottom: 12, right: 18)
         rootStack.translatesAutoresizingMaskIntoConstraints = false
         rootStack.addArrangedSubview(searchField)
         rootStack.addArrangedSubview(grid)
         rootStack.addArrangedSubview(heroStack)
+        rootStack.addArrangedSubview(brandMark)
         chrome.addSubview(rootStack)
 
         NSLayoutConstraint.activate([

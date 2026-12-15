@@ -88,29 +88,19 @@ struct SettingsView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.18, green: 0.42, blue: 0.92),
-                                    Color(red: 0.10, green: 0.28, blue: 0.72),
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 52, height: 52)
-                    Image(systemName: "rectangle.on.rectangle")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
+                Image(nsImage: Brand.markImage)
+                    .resizable()
+                    .frame(width: 56, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Ply")
+                    Text(Brand.name)
                         .font(.title2.weight(.semibold))
+                    Text(Brand.tagline)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color(nsColor: Brand.primary))
                     Text(statusSummary)
-                        .font(.subheadline)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
@@ -118,8 +108,14 @@ struct SettingsView: View {
 
                 Button("Test Switcher") { onTest() }
                     .buttonStyle(.borderedProminent)
+                    .tint(Color(nsColor: Brand.primary))
                     .controlSize(.large)
             }
+
+            Text(Brand.productLine)
+                .font(.caption.weight(.semibold))
+                .tracking(0.6)
+                .foregroundStyle(.secondary)
 
             HStack(spacing: 8) {
                 statusChip(
@@ -460,7 +456,7 @@ struct SettingsView: View {
 
     private var aboutPane: some View {
         VStack(alignment: .leading, spacing: 16) {
-            settingsCard(title: "Ply", subtitle: nil) {
+            settingsCard(title: Brand.name, subtitle: Brand.productLine) {
                 LabeledContent("Version") {
                     Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
                         .foregroundStyle(.secondary)
@@ -475,13 +471,20 @@ struct SettingsView: View {
                     Text("No telemetry")
                         .foregroundStyle(.secondary)
                 }
+                Divider().opacity(0.35)
+                LabeledContent("Updates") {
+                    Text("Homebrew cask")
+                        .foregroundStyle(.secondary)
+                }
             }
 
-            settingsCard(title: "Notes", subtitle: nil) {
-                Text("Ply is a clean-room OracionLabs window switcher. Inspired by AltTab’s UX — not a fork.")
+            settingsCard(title: Brand.company, subtitle: nil) {
+                Text("\(Brand.name) is a clean-room \(Brand.company) window switcher. Free forever — inspired by AltTab’s UX, not a fork.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Link("oracionlabs.com/ply", destination: Brand.siteURL)
+                    .font(.subheadline.weight(.semibold))
             }
         }
     }

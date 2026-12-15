@@ -46,11 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            button.image = NSImage(
-                systemSymbolName: "rectangle.on.rectangle",
-                accessibilityDescription: "Ply"
-            )
-            button.toolTip = "Ply"
+            button.image = Brand.menuBarImage(warning: false)
+            button.toolTip = "\(Brand.name) — \(Brand.tagline)"
         }
         item.menu = makeMenu()
         statusItem = item
@@ -84,14 +81,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateStatusIcon() {
-        // Warn until ⌘Tab takeover is live (what the user wants).
         let ok = controller.cmdTabReady
-        let name = ok ? "rectangle.on.rectangle" : "exclamationmark.triangle.fill"
-        statusItem?.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Ply")
+        statusItem?.button?.image = Brand.menuBarImage(warning: !ok)
+        statusItem?.button?.toolTip = ok
+            ? "\(Brand.name) — \(Brand.tagline)"
+            : "\(Brand.name) — enable Input Monitoring for ⌘Tab"
     }
 
     private func makeMenu() -> NSMenu {
         let menu = NSMenu()
+
+        let brand = NSMenuItem(
+            title: "\(Brand.name)  ·  \(Brand.productLine)",
+            action: nil,
+            keyEquivalent: ""
+        )
+        brand.isEnabled = false
+        menu.addItem(brand)
 
         if controller.cmdTabReady {
             menu.addItem(NSMenuItem(title: "Ready · ⌘Tab replaces macOS switcher", action: nil, keyEquivalent: ""))
@@ -115,6 +121,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let onboard = NSMenuItem(title: "Setup / Permissions…", action: #selector(openOnboarding), keyEquivalent: "")
         onboard.target = self
         menu.addItem(onboard)
+
+        let site = NSMenuItem(title: "Product Page…", action: #selector(openSite), keyEquivalent: "")
+        site.target = self
+        menu.addItem(site)
 
         menu.addItem(.separator())
 
@@ -167,6 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         FixAccessibility.run()
     }
     @objc private func openSC() { FixScreenRecording.run() }
+    @objc private func openSite() { NSWorkspace.shared.open(Brand.siteURL) }
     @objc private func openListen() {
         Permissions.requestListenEvent()
         Permissions.openListenEventSettings()

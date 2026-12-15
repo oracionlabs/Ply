@@ -5,11 +5,29 @@ struct OnboardingView: View {
     var onDone: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Welcome to Ply")
-                .font(.largeTitle.weight(.bold))
-            Text("Windows-style window switching for Mac. No tracking.")
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 14) {
+                Image(nsImage: Brand.markImage)
+                    .resizable()
+                    .frame(width: 56, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(Brand.name)
+                        .font(.largeTitle.weight(.bold))
+                    Text(Brand.tagline)
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                    Text(Brand.productLine.uppercased())
+                        .font(.caption.weight(.semibold))
+                        .tracking(0.8)
+                        .foregroundStyle(Color(nsColor: Brand.primary))
+                }
+            }
+
+            Text("Hold ⌘Tab to jump between windows — not just apps. Free forever, no account, no tracking.")
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 10) {
                 permissionRow(
@@ -38,26 +56,31 @@ struct OnboardingView: View {
                 }
             }
 
-            Text("After enabling a permission, use Relaunch Ply from the menu bar.")
+            Text("After enabling a permission, use Relaunch \(Brand.name) from the menu bar.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            Spacer()
+            Spacer(minLength: 0)
 
             HStack {
+                Text(Brand.company)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.tertiary)
                 Spacer()
                 Button("Continue") { onDone() }
                     .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(nsColor: Brand.primary))
             }
         }
         .padding(24)
-        .frame(width: 460, height: 400)
+        .frame(width: 500, height: 460)
     }
 
     private func permissionRow(_ title: String, ok: Bool, detail: String, action: @escaping () -> Void) -> some View {
         HStack {
             Image(systemName: ok ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(ok ? .green : .secondary)
+                .foregroundStyle(ok ? Color(nsColor: Brand.primary) : .secondary)
             VStack(alignment: .leading) {
                 Text(title).fontWeight(.semibold)
                 Text(detail).font(.caption).foregroundStyle(.secondary)

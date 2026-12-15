@@ -27,10 +27,12 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAccessibilityUsageDescription</key>
-	<string>Ply uses Accessibility to raise the exact window you select.</string>
+	<string>Ply by OracionLabs uses Accessibility to raise the exact window you select.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © OracionLabs. Free forever.</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>Ply uses Screen Recording only for live window preview thumbnails while the switcher is open.</string>
+	<string>Ply by OracionLabs uses Screen Recording only for live window preview thumbnails while the switcher is open.</string>
 </dict>
 </plist>
