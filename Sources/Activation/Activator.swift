@@ -9,6 +9,9 @@ enum Activator {
             app.unhide()
         }
         if window.minimized { deminimize(window) }
+        if window.onOtherSpace {
+            deminimize(window)
+        }
 
         guard let app = NSRunningApplication(processIdentifier: window.pid) else {
             raise(window)
@@ -22,11 +25,12 @@ enum Activator {
             _ = app.activate()
             raise(window)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            raise(window)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-            raise(window)
+        let delays: [Double] = window.onOtherSpace ? [0.05, 0.16, 0.35, 0.55] : [0.05, 0.16]
+        for delay in delays {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                _ = app.activate()
+                raise(window)
+            }
         }
     }
 
@@ -47,14 +51,27 @@ enum Activator {
     }
 
     static func zoom(_ window: WindowModel) {
+        toggleFullscreen(window)
+    }
+
+    static func toggleFullscreen(_ window: WindowModel) {
         guard let ax = WindowCensus.resolveAXWindow(for: window) else { return }
+        var current: AnyObject?
+        let isFull: Bool = {
+            guard AXUIElementCopyAttributeValue(ax, "AXFullScreen" as CFString, &current) == .success else {
+                return false
+            }
+            return (current as? Bool) ?? (current as? NSNumber)?.boolValue ?? false
+        }()
+        let next: CFBoolean = isFull ? kCFBooleanFalse : kCFBooleanTrue
+        if AXUIElementSetAttributeValue(ax, "AXFullScreen" as CFString, next) == .success {
+            return
+        }
         var button: AnyObject?
         if AXUIElementCopyAttributeValue(ax, kAXZoomButtonAttribute as CFString, &button) == .success,
            CFGetTypeID(button as CFTypeRef) == AXUIElementGetTypeID() {
             AXUIElementPerformAction(unsafeBitCast(button, to: AXUIElement.self), kAXPressAction as CFString)
-            return
         }
-        AXUIElementSetAttributeValue(ax, "AXFullScreen" as CFString, kCFBooleanTrue)
     }
 
     static func hideApp(_ window: WindowModel) {

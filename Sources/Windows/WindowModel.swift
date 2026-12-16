@@ -11,7 +11,12 @@ struct WindowModel: Identifiable, Hashable {
     let minimized: Bool
     let hidden: Bool
     let onOtherSpace: Bool
+    let profileName: String?
     let axElement: AXUIElement?
+
+    var hideKey: String {
+        "\(bundleID ?? "pid:\(pid)")|\(profileName ?? "")|\(title.lowercased())"
+    }
 
     var id: CGWindowID { windowID }
 

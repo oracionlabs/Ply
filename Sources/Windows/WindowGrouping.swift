@@ -42,11 +42,17 @@ enum WindowGrouping {
         var order: [String] = []
         var buckets: [String: [WindowModel]] = [:]
         for window in windows {
-            let key = BrowserProfile.groupingKey(
-                bundleID: window.bundleID,
-                pid: window.pid,
-                title: window.title
-            )
+            let key: String = {
+                let base = window.bundleID ?? "pid:\(window.pid)"
+                if let profile = window.profileName, !profile.isEmpty {
+                    return "\(base)|\(profile.lowercased())"
+                }
+                return BrowserProfile.groupingKey(
+                    bundleID: window.bundleID,
+                    pid: window.pid,
+                    title: window.title
+                )
+            }()
             if buckets[key] == nil {
                 order.append(key)
             }

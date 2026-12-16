@@ -16,6 +16,8 @@ final class ThumbnailStore {
     private(set) var lastCaptureWorked = false
     private(set) var needsScreenRecordingFix = false
     private var generation = 0
+    private var capturedAt: [CGWindowID: Date] = [:]
+    private let staleAfter: TimeInterval = 2.0
 
     func icon(for window: WindowModel) -> NSImage {
         icon(pid: window.pid, bundleID: window.bundleID)
@@ -34,15 +36,23 @@ final class ThumbnailStore {
     var hasAnyThumbnail: Bool { !cache.isEmpty }
 
     func prefetch(windows: [WindowModel], prioritize: CGWindowID?) {
-        var ordered = windows.filter { !$0.minimized && !$0.onOtherSpace && $0.windowID < 0x8000_0000 }
+        var ordered = windows.filter { !$0.minimized && $0.windowID < 0x8000_0000 }
         if let prioritize, let idx = ordered.firstIndex(where: { $0.windowID == prioritize }) {
             let first = ordered.remove(at: idx)
             ordered.insert(first, at: 0)
         }
 
-        // Capture every tile we show — serial was leaving the rest stuck on Loading.
-        for window in ordered.prefix(20) {
-            enqueue(windowID: window.windowID, pointSize: window.frame.size, pid: window.pid)
+        let now = Date()
+        for window in ordered.prefix(24) {
+            let age = capturedAt[window.windowID].map { now.timeIntervalSince($0) }
+            let limit = window.windowID == prioritize ? 1.0 : staleAfter
+            let stale = age.map { $0 > limit } ?? true
+            enqueue(
+                windowID: window.windowID,
+                pointSize: window.frame.size,
+                pid: window.pid,
+                force: stale
+            )
         }
         pump()
     }
@@ -57,11 +67,12 @@ final class ThumbnailStore {
         // Keep cache + failed so the next ⌘Tab opens with previews already filled.
     }
 
-    private func enqueue(windowID: CGWindowID, pointSize: CGSize, pid: pid_t) {
-        if cache[windowID] != nil { return }
-        if failed.contains(windowID) { return }
+    private func enqueue(windowID: CGWindowID, pointSize: CGSize, pid: pid_t, force: Bool) {
+        if !force, cache[windowID] != nil { return }
+        if failed.contains(windowID), !force { return }
         if inflight.contains(windowID) { return }
         if queue.contains(where: { $0.0 == windowID }) { return }
+        if force { failed.remove(windowID) }
         queue.append((windowID, pointSize, pid))
     }
 
@@ -81,6 +92,7 @@ final class ThumbnailStore {
                     self.activeCaptures = max(0, self.activeCaptures - 1)
                     if let image {
                         self.cache[windowID] = image
+                        self.capturedAt[windowID] = Date()
                         self.failed.remove(windowID)
                         self.lastCaptureWorked = true
                         self.needsScreenRecordingFix = false
@@ -142,7 +154,7 @@ final class ThumbnailStore {
         let srcPxW = srcW * scale
         let srcPxH = srcH * scale
         // Smaller budget = faster captures while cycling.
-        let maxPx: CGFloat = 560
+        let maxPx: CGFloat = 960
         let fit = min(1, maxPx / max(srcPxW, srcPxH))
         let outW = max(2, Int((srcPxW * fit).rounded()))
         let outH = max(2, Int((srcPxH * fit).rounded()))
@@ -150,7 +162,7 @@ final class ThumbnailStore {
         config.width = outW
         config.height = outH
         config.showsCursor = false
-        config.captureResolution = .nominal
+        config.captureResolution = .best
         if #available(macOS 14.0, *) {
             config.scalesToFit = true
             config.shouldBeOpaque = true

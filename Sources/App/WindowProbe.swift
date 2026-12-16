@@ -12,15 +12,20 @@ enum WindowProbe {
             activeScreen: SwitcherPanel.activeScreen()
         )
         PlyLog.write("probe-windows: \(windows.count) census entries")
+        for window in windows {
+            PlyLog.write(
+                "probe-windows window id=\(window.windowID) app=\(window.appName) space=\(window.onOtherSpace) “\(window.title)”"
+            )
+        }
         for window in windows where BrowserProfile.isChromium(bundleID: window.bundleID) || window.appName.localizedCaseInsensitiveContains("Chrome") {
             var axID: CGWindowID = 0
             let ax = WindowCensus.resolveAXWindow(for: window)
             if let ax {
                 _ = PlyAXUIElementGetWindow(ax, &axID)
             }
-            let profile = BrowserProfile.name(from: window.title, bundleID: window.bundleID) ?? "default"
+            let profile = window.profileName ?? "default"
             PlyLog.write(
-                "probe-windows chrome id=\(window.windowID) ax=\(axID) profile=\(profile) “\(window.title)” frame=\(Int(window.frame.width))x\(Int(window.frame.height))@\(Int(window.frame.minX)),\(Int(window.frame.minY))"
+                "probe-windows chrome id=\(window.windowID) ax=\(axID) app=\(window.appName) profile=\(profile) “\(window.title)” frame=\(Int(window.frame.width))x\(Int(window.frame.height))@\(Int(window.frame.minX)),\(Int(window.frame.minY))"
             )
         }
     }

@@ -93,21 +93,35 @@ enum WindowCensus {
                 continue
             }
 
-            seen.insert(windowID)
-            results.append(
-                WindowModel(
-                    windowID: windowID,
-                    pid: pid,
-                    bundleID: app.bundleIdentifier,
-                    appName: BrowserProfile.displayName(appName: owner, title: title, bundleID: app.bundleIdentifier),
-                    title: title,
-                    frame: frame,
-                    minimized: false,
-                    hidden: hidden,
-                    onOtherSpace: onOtherSpace,
-                    axElement: axWindow
-                )
+            let document = axWindow.flatMap { axDocument($0) }
+            let profile = BrowserProfile.resolvedProfile(
+                title: title,
+                axTitle: axTitle,
+                document: document,
+                bundleID: app.bundleIdentifier
             )
+            let model = WindowModel(
+                windowID: windowID,
+                pid: pid,
+                bundleID: app.bundleIdentifier,
+                appName: BrowserProfile.displayName(
+                    appName: owner,
+                    title: title,
+                    bundleID: app.bundleIdentifier,
+                    profile: profile
+                ),
+                title: title,
+                frame: frame,
+                minimized: false,
+                hidden: hidden,
+                onOtherSpace: onOtherSpace,
+                profileName: profile,
+                axElement: axWindow
+            )
+            if settings.isWindowHidden(model) { continue }
+
+            seen.insert(windowID)
+            results.append(model)
         }
 
         if settings.includeMinimized {
@@ -127,20 +141,33 @@ enum WindowCensus {
                         | CGWindowID(UInt32(bitPattern: Int32(hasher.finalize() & 0x7FFF_FFFF)))
                     if seen.contains(synthetic) { continue }
                     seen.insert(synthetic)
-                    results.append(
-                        WindowModel(
-                            windowID: synthetic,
-                            pid: app.processIdentifier,
-                            bundleID: app.bundleIdentifier,
-                            appName: app.localizedName ?? "App",
-                            title: title,
-                            frame: .zero,
-                            minimized: true,
-                            hidden: app.isHidden,
-                            onOtherSpace: false,
-                            axElement: axWindow
-                        )
+                    let owner = app.localizedName ?? "App"
+                    let profile = BrowserProfile.resolvedProfile(
+                        title: title,
+                        axTitle: title,
+                        document: axDocument(axWindow),
+                        bundleID: app.bundleIdentifier
                     )
+                    let model = WindowModel(
+                        windowID: synthetic,
+                        pid: app.processIdentifier,
+                        bundleID: app.bundleIdentifier,
+                        appName: BrowserProfile.displayName(
+                            appName: owner,
+                            title: title,
+                            bundleID: app.bundleIdentifier,
+                            profile: profile
+                        ),
+                        title: title,
+                        frame: .zero,
+                        minimized: true,
+                        hidden: app.isHidden,
+                        onOtherSpace: false,
+                        profileName: profile,
+                        axElement: axWindow
+                    )
+                    if settings.isWindowHidden(model) { continue }
+                    results.append(model)
                 }
             }
         }
@@ -227,8 +254,8 @@ enum WindowCensus {
             return true
         }
 
-        let profileA = BrowserProfile.name(from: a.title, bundleID: a.bundleID)
-        let profileB = BrowserProfile.name(from: b.title, bundleID: b.bundleID)
+        let profileA = a.profileName ?? BrowserProfile.name(from: a.title, bundleID: a.bundleID)
+        let profileB = b.profileName ?? BrowserProfile.name(from: b.title, bundleID: b.bundleID)
         if profileA != profileB { return false }
 
         let aGeneric = ta.isEmpty || ta == normalizedTitle(a.appName, appName: "")
@@ -283,10 +310,12 @@ enum WindowCensus {
         var t = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if t.isEmpty { return "" }
         let app = appName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let owner = app.components(separatedBy: " · ").first ?? app
         if !app.isEmpty, t == app { return "" }
+        if !owner.isEmpty, t == owner { return "" }
         // Strip common “ - AppName” suffixes so “Report - Chrome” ≈ “Report”.
-        if !app.isEmpty, t.hasSuffix(" - \(app)") {
-            t = String(t.dropLast(app.count + 3)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !owner.isEmpty, t.hasSuffix(" - \(owner)") {
+            t = String(t.dropLast(owner.count + 3)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return t
     }
@@ -426,6 +455,16 @@ enum WindowCensus {
               let number = value as? NSNumber
         else { return false }
         return number.boolValue
+    }
+
+    private static func axDocument(_ element: AXUIElement) -> String? {
+        if let text = axString(element, kAXDocumentAttribute), !text.isEmpty { return text }
+        var value: AnyObject?
+        if AXUIElementCopyAttributeValue(element, kAXDocumentAttribute as CFString, &value) == .success {
+            if let url = value as? URL { return url.path }
+            if let url = value as? NSURL { return url.path }
+        }
+        return axString(element, "AXFilename")
     }
 
     private static func axString(_ element: AXUIElement, _ attribute: String) -> String? {

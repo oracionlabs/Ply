@@ -53,6 +53,11 @@ final class SwitcherController {
             guard let self, self.entries.indices.contains(index) else { return }
             Activator.zoom(self.entries[index].focused)
         }
+        panel.onHideFromSwitcher = { [weak self] index in
+            guard let self, self.entries.indices.contains(index) else { return }
+            self.selection = index
+            self.hideSelectedFromSwitcher()
+        }
         panel.onSearchEdit = { [weak self] text in
             self?.applySearch(text)
         }
@@ -190,6 +195,11 @@ final class SwitcherController {
             allWindows.removeAll { $0.pid == pid }
             applySearch(searchText)
             if entries.isEmpty { cancel() }
+        case 3: // F
+            guard entries.indices.contains(selection) else { return }
+            Activator.toggleFullscreen(entries[selection].focused)
+        case 7: // X — hide this window from Ply
+            hideSelectedFromSwitcher()
         default:
             if let index = Self.digitIndex(keyCode), entries.indices.contains(index) {
                 select(index, fromHover: false)
@@ -262,6 +272,16 @@ final class SwitcherController {
         refreshPanel()
         peekSelected()
         onSearchChanged?(searchText)
+    }
+
+    private func hideSelectedFromSwitcher() {
+        guard entries.indices.contains(selection), let settings else { return }
+        let window = entries[selection].focused
+        settings.hideWindow(window)
+        PlyLog.write("hid from switcher \(window.appName) “\(window.title)”")
+        allWindows.removeAll { $0.hideKey == window.hideKey || $0.windowID == window.windowID }
+        applySearch(searchText)
+        if entries.isEmpty { cancel() }
     }
 
     private func removeEntry(at index: Int) {

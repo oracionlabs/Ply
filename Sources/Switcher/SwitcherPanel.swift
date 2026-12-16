@@ -9,6 +9,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
     var onCloseAction: ((Int) -> Void)?
     var onMinimizeAction: ((Int) -> Void)?
     var onZoomAction: ((Int) -> Void)?
+    var onHideFromSwitcher: ((Int) -> Void)?
     var onSearchEdit: ((String) -> Void)?
     var hoverSelects: (() -> Bool)?
 
@@ -64,7 +65,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         searchField.bezelStyle = .roundedBezel
         searchField.focusRingType = .none
         searchField.delegate = self
-        searchField.isHidden = true
+        searchField.isHidden = false
 
         grid.orientation = .vertical
         grid.alignment = .centerX
@@ -171,7 +172,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         panel.orderOut(nil)
         clearTiles()
         searchField.stringValue = ""
-        searchField.isHidden = true
+        searchField.isHidden = false
         heroStack.isHidden = true
     }
 
@@ -204,7 +205,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         lastEntryCount = entries.count
         lastStyle = settings.style
         searchField.stringValue = searchText
-        searchField.isHidden = searchText.isEmpty
+        searchField.isHidden = false
 
         let screen = Self.activeScreen()
         let style = settings.style
@@ -216,7 +217,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
                 store: store,
                 settings: settings,
                 screen: screen,
-                searchVisible: !searchText.isEmpty
+                searchVisible: true
             )
             return
         }
@@ -229,7 +230,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
             screenHeight: screen.visibleFrame.height,
             preset: settings.tileSize,
             style: style,
-            searchVisible: !searchText.isEmpty
+            searchVisible: true
         )
         grid.orientation = .vertical
         grid.spacing = layout.rowSpacing
@@ -272,6 +273,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
                 tile.onClose = { [weak self] in self?.onCloseAction?(captured) }
                 tile.onMinimize = { [weak self] in self?.onMinimizeAction?(captured) }
                 tile.onZoom = { [weak self] in self?.onZoomAction?(captured) }
+                tile.onHideFromSwitcher = { [weak self] in self?.onHideFromSwitcher?(captured) }
                 row.addArrangedSubview(tile)
                 tileViews.append(tile)
                 let w = tile.widthAnchor.constraint(equalToConstant: layout.tileWidth)
@@ -321,10 +323,12 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
                 self.onSelectIndex?(captured)
             }
             appChip.onClick = { [weak self] in self?.onActivateIndex?(captured) }
+            appChip.onHideFromSwitcher = { [weak self] in self?.onHideFromSwitcher?(captured) }
             grid.addArrangedSubview(appChip)
             tileViews.append(appChip)
-            let w = appChip.widthAnchor.constraint(equalToConstant: chip + 16)
-            let h = appChip.heightAnchor.constraint(equalToConstant: chip + (settings.showTitles ? 28 : 8))
+            let chipW = chip + (settings.showTitles ? 44 : 16)
+            let w = appChip.widthAnchor.constraint(equalToConstant: chipW)
+            let h = appChip.heightAnchor.constraint(equalToConstant: chip + (settings.showTitles ? 36 : 8))
             w.isActive = true
             h.isActive = true
             sizeConstraints.append(contentsOf: [w, h])
@@ -338,10 +342,11 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
 
         applySelection(entries: entries, selection: selection, store: store, settings: settings)
 
-        let stripH = chip + (settings.showTitles ? 36 : 16)
+        let stripH = chip + (settings.showTitles ? 44 : 16)
         let chipsH: CGFloat = 36
         let searchH: CGFloat = searchVisible ? 40 : 0
-        let panelW = min(max(CGFloat(entries.count) * (chip + 26) + 44, previewW + 44), maxStripW)
+        let chipStride = chip + (settings.showTitles ? 54 : 26)
+        let panelW = min(max(CGFloat(entries.count) * chipStride + 44, previewW + 44), maxStripW)
         let panelH = 18 + searchH + stripH + 12 + 40 + previewH + chipsH + 18
         panel.setContentSize(NSSize(width: panelW, height: panelH))
     }
@@ -527,6 +532,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
 final class AppChipView: NSView {
     var onHover: (() -> Void)?
     var onClick: (() -> Void)?
+    var onHideFromSwitcher: (() -> Void)?
 
     private let iconView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
@@ -570,7 +576,7 @@ final class AppChipView: NSView {
         NSLayoutConstraint.activate([
             iconView.widthAnchor.constraint(equalToConstant: size),
             iconView.heightAnchor.constraint(equalToConstant: size),
-            titleLabel.widthAnchor.constraint(equalToConstant: size + 8),
+            titleLabel.widthAnchor.constraint(equalToConstant: size + 36),
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
             countBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 16),
@@ -578,7 +584,14 @@ final class AppChipView: NSView {
             countBadge.trailingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 4),
             countBadge.topAnchor.constraint(equalTo: iconView.topAnchor, constant: -2),
         ])
+
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Hide from Ply", action: #selector(menuHideFromSwitcher), keyEquivalent: "")
+        for item in menu.items { item.target = self }
+        self.menu = menu
     }
+
+    @objc private func menuHideFromSwitcher() { onHideFromSwitcher?() }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
@@ -718,6 +731,7 @@ final class TileView: NSView {
     var onClose: (() -> Void)?
     var onMinimize: (() -> Void)?
     var onZoom: (() -> Void)?
+    var onHideFromSwitcher: (() -> Void)?
 
     private let preview = NSImageView()
     private let placeholder = NSView()
@@ -831,6 +845,7 @@ final class TileView: NSView {
         menu.addItem(withTitle: "Close Window", action: #selector(menuClose), keyEquivalent: "")
         menu.addItem(withTitle: "Minimize", action: #selector(menuMinimize), keyEquivalent: "")
         menu.addItem(withTitle: "Zoom", action: #selector(menuZoom), keyEquivalent: "")
+        menu.addItem(withTitle: "Hide from Ply", action: #selector(menuHideFromSwitcher), keyEquivalent: "")
         for item in menu.items { item.target = self }
         self.menu = menu
     }
@@ -919,6 +934,7 @@ final class TileView: NSView {
     @objc private func menuClose() { onClose?() }
     @objc private func menuMinimize() { onMinimize?() }
     @objc private func menuZoom() { onZoom?() }
+    @objc private func menuHideFromSwitcher() { onHideFromSwitcher?() }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()

@@ -29,6 +29,7 @@ final class SettingsStore: ObservableObject {
         static let withinAppKey = "withinAppKey"
         static let holdDelay = "holdDelay"
         static let cmdTabExceptions = "cmdTabExceptions"
+        static let hiddenWindows = "hiddenWindows"
     }
 
     @Published var includeMinimized: Bool { didSet { save(includeMinimized, Keys.includeMinimized) } }
@@ -74,6 +75,9 @@ final class SettingsStore: ObservableObject {
     @Published var cmdTabExceptions: [String] {
         didSet { UserDefaults.standard.set(cmdTabExceptions, forKey: Keys.cmdTabExceptions) }
     }
+    @Published var hiddenWindows: [String] {
+        didSet { UserDefaults.standard.set(hiddenWindows, forKey: Keys.hiddenWindows) }
+    }
 
     init() {
         let d = UserDefaults.standard
@@ -101,6 +105,7 @@ final class SettingsStore: ObservableObject {
         }
         holdDelay = d.object(forKey: Keys.holdDelay) as? Bool ?? true
         cmdTabExceptions = d.stringArray(forKey: Keys.cmdTabExceptions) ?? []
+        hiddenWindows = d.stringArray(forKey: Keys.hiddenWindows) ?? []
         // Prefer native strip+preview; migrate blank/unknown values.
         if let raw = d.string(forKey: Keys.style), let parsed = SwitcherStyle(rawValue: raw) {
             style = parsed
@@ -154,6 +159,20 @@ final class SettingsStore: ObservableObject {
 
     func removeCmdTabException(_ entry: String) {
         cmdTabExceptions.removeAll { $0 == entry }
+    }
+
+    func isWindowHidden(_ window: WindowModel) -> Bool {
+        hiddenWindows.contains(window.hideKey)
+    }
+
+    func hideWindow(_ window: WindowModel) {
+        let key = window.hideKey
+        guard !hiddenWindows.contains(key) else { return }
+        hiddenWindows.append(key)
+    }
+
+    func unhideWindow(_ key: String) {
+        hiddenWindows.removeAll { $0 == key }
     }
 
     func resetShortcuts() {

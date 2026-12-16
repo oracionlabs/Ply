@@ -2,7 +2,7 @@
 
 Clean-room OracionLabs window switcher. Gesture/UX inspiration only — not a fork of AltTab (GPL-3.0).
 
-## Status — v1.1.5 (public free)
+## Status — v1.1.7 (public free)
 
 | Feature | Status |
 | --- | --- |
@@ -30,6 +30,11 @@ Clean-room OracionLabs window switcher. Gesture/UX inspiration only — not a fo
 | Dual monitors / lid closed | Done |
 | Horizon / SSHwing noise caps | Done |
 | Search / blacklist / tile actions | Done |
+| Chrome/Chromium profile names on chips | Done |
+| Always-visible search field | Done |
+| F fullscreen / X hide window from Ply | Done |
+| Sharper refreshed thumbnails | Done |
+| Other-Space raise retries | Done |
 | Sparkle + Apple notarization | Skipped — Homebrew updates instead |
 | Full i18n | Deferred |
 

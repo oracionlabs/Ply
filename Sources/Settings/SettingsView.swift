@@ -301,8 +301,9 @@ struct SettingsView: View {
             settingsCard(title: "Tips", subtitle: nil) {
                 tipRow("\(store.takeoverChord.display) / ⇧", "Cycle apps (or windows if ungrouped)")
                 tipRow("\(store.takeoverChord.display.dropLast(HotkeyChord.keyName(store.takeoverChord.keyCode).count))\(store.withinAppDisplay)", "Next window inside the selected app")
-                tipRow("Type while open", "Filter by app or title")
+                tipRow("Type while open", "Filter by app, profile, or title")
                 tipRow("W / Q / M / H", "Close, quit, minimize, hide — Shift types the letter")
+                tipRow("F / X", "Toggle fullscreen, hide this window from Ply")
                 tipRow("1 – 9", "Jump to that tile while search is empty")
                 tipRow("Esc", "Cancel without switching")
                 tipRow("Release modifiers", "Focus the highlighted window")
@@ -501,6 +502,43 @@ struct SettingsView: View {
                         .onSubmit(addBlacklist)
                     Button("Add") { addBlacklist() }
                         .disabled(blacklistDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+
+            settingsCard(
+                title: "Hidden windows",
+                subtitle: "Windows you hid from the switcher with X or Hide from Ply. Other windows of the same app still appear."
+            ) {
+                if store.hiddenWindows.isEmpty {
+                    Text("No hidden windows.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 8)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(store.hiddenWindows.enumerated()), id: \.element) { index, entry in
+                            HStack {
+                                Image(systemName: "macwindow")
+                                    .foregroundStyle(.secondary)
+                                Text(entry)
+                                    .font(.body.monospaced())
+                                    .lineLimit(1)
+                                Spacer()
+                                Button {
+                                    store.unhideWindow(entry)
+                                } label: {
+                                    Image(systemName: "minus.circle.fill")
+                                        .foregroundStyle(.red.opacity(0.85))
+                                }
+                                .buttonStyle(.plain)
+                                .help("Show again")
+                            }
+                            .padding(.vertical, 8)
+                            if index < store.hiddenWindows.count - 1 {
+                                Divider().opacity(0.35)
+                            }
+                        }
+                    }
                 }
             }
         }

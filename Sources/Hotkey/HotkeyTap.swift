@@ -256,7 +256,7 @@ final class HotkeyTap: @unchecked Sendable {
 
     static func isSessionAction(_ keycode: CGKeyCode) -> Bool {
         switch keycode {
-        case 13, 12, 46, 4: return true // W Q M H
+        case 13, 12, 46, 4, 3, 7: return true // W Q M H F X
         case 18, 19, 20, 21, 23, 22, 26, 28, 25: return true // 1-9
         default: return false
         }
