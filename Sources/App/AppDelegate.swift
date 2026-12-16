@@ -32,6 +32,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 CaptureProbe.run()
             }
         }
+        if CommandLine.arguments.contains("--probe-windows") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                WindowProbe.run()
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

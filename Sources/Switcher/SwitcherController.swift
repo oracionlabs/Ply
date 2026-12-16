@@ -125,6 +125,11 @@ final class SwitcherController {
             peekSelected()
             return
         }
+        // One grouped app (⌘` / only Chrome open): Tab should walk that app’s windows.
+        if entries.count == 1, entries[0].windowCount > 1 {
+            cycleWithinApp(by: delta)
+            return
+        }
         let count = entries.count
         selection = (selection + delta % count + count) % count
         refreshPanel()

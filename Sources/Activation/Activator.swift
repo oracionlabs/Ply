@@ -3,22 +3,30 @@ import ApplicationServices
 
 enum Activator {
     static func focus(_ window: WindowModel) {
-        PlyLog.write("focus → \(window.appName) “\(window.title)”")
+        PlyLog.write("focus → \(window.appName) “\(window.title)” id=\(window.windowID)")
 
         if let app = NSRunningApplication(processIdentifier: window.pid), app.isHidden {
             app.unhide()
         }
         if window.minimized { deminimize(window) }
-        raise(window)
 
-        guard let app = NSRunningApplication(processIdentifier: window.pid) else { return }
-        if !app.activate() {
-            DispatchQueue.main.async {
-                _ = app.activate()
-                raise(window)
-            }
-        } else {
-            DispatchQueue.main.async { raise(window) }
+        guard let app = NSRunningApplication(processIdentifier: window.pid) else {
+            raise(window)
+            return
+        }
+
+        // Activate first: Chromium otherwise restores the already-open window.
+        _ = app.activate()
+        raise(window)
+        DispatchQueue.main.async {
+            _ = app.activate()
+            raise(window)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            raise(window)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            raise(window)
         }
     }
 
@@ -29,24 +37,23 @@ enum Activator {
     }
 
     static func minimize(_ window: WindowModel) {
-        guard let ax = window.axElement else { return }
+        guard let ax = WindowCensus.resolveAXWindow(for: window) else { return }
         AXUIElementSetAttributeValue(ax, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
     }
 
     static func deminimize(_ window: WindowModel) {
-        guard let ax = window.axElement else { return }
+        guard let ax = WindowCensus.resolveAXWindow(for: window) else { return }
         AXUIElementSetAttributeValue(ax, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
     }
 
     static func zoom(_ window: WindowModel) {
-        guard let ax = window.axElement else { return }
+        guard let ax = WindowCensus.resolveAXWindow(for: window) else { return }
         var button: AnyObject?
         if AXUIElementCopyAttributeValue(ax, kAXZoomButtonAttribute as CFString, &button) == .success,
            CFGetTypeID(button as CFTypeRef) == AXUIElementGetTypeID() {
             AXUIElementPerformAction(unsafeBitCast(button, to: AXUIElement.self), kAXPressAction as CFString)
             return
         }
-        // Fallback: toggle full-screen-ish via AXZoom
         AXUIElementSetAttributeValue(ax, "AXFullScreen" as CFString, kCFBooleanTrue)
     }
 
@@ -60,7 +67,7 @@ enum Activator {
     }
 
     static func close(_ window: WindowModel) {
-        guard let ax = window.axElement else { return }
+        guard let ax = WindowCensus.resolveAXWindow(for: window) else { return }
         var button: AnyObject?
         if AXUIElementCopyAttributeValue(ax, kAXCloseButtonAttribute as CFString, &button) == .success,
            CFGetTypeID(button as CFTypeRef) == AXUIElementGetTypeID() {
@@ -72,15 +79,18 @@ enum Activator {
             kAXFocusedWindowAttribute as CFString,
             ax
         )
-        // Last resort: Cmd+W via ignored — skip to avoid typing into wrong app.
     }
 
     private static func raise(_ window: WindowModel) {
-        guard let ax = window.axElement else { return }
+        guard let ax = WindowCensus.resolveAXWindow(for: window) else {
+            PlyLog.write("raise missed AX for \(window.appName) id=\(window.windowID)")
+            return
+        }
+        let appEl = AXUIElementCreateApplication(window.pid)
+        AXUIElementSetAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, ax)
         AXUIElementPerformAction(ax, kAXRaiseAction as CFString)
         AXUIElementSetAttributeValue(ax, kAXMainAttribute as CFString, kCFBooleanTrue)
         AXUIElementSetAttributeValue(ax, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-        let appEl = AXUIElementCreateApplication(window.pid)
         AXUIElementSetAttributeValue(appEl, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
     }
 }

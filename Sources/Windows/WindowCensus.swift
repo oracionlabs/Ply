@@ -2,6 +2,9 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 
+@_silgen_name("_AXUIElementGetWindow")
+func PlyAXUIElementGetWindow(_ element: AXUIElement, _ windowID: UnsafeMutablePointer<CGWindowID>) -> AXError
+
 enum WindowCensus {
     private static let noisyBundlePrefixes = [
         "com.omnissa",
@@ -78,9 +81,14 @@ enum WindowCensus {
             let hidden = app.isHidden
             if hidden && !settings.includeHidden { continue }
 
-            let title = rawTitle.isEmpty ? owner : rawTitle
             let ax = AXUIElementCreateApplication(pid)
-            let axWindow = bestAXWindow(in: ax, matching: frame, title: rawTitle)
+            let axWindow = bestAXWindow(in: ax, windowID: windowID, matching: frame, title: rawTitle)
+            let axTitle = axWindow.flatMap { axString($0, kAXTitleAttribute) } ?? ""
+            let title: String = {
+                if !rawTitle.isEmpty { return rawTitle }
+                if !axTitle.isEmpty { return axTitle }
+                return owner
+            }()
             if let axWindow, let role = axString(axWindow, kAXRoleAttribute), role == kAXSheetRole {
                 continue
             }
@@ -91,7 +99,7 @@ enum WindowCensus {
                     windowID: windowID,
                     pid: pid,
                     bundleID: app.bundleIdentifier,
-                    appName: owner,
+                    appName: BrowserProfile.displayName(appName: owner, title: title, bundleID: app.bundleIdentifier),
                     title: title,
                     frame: frame,
                     minimized: false,
@@ -152,6 +160,10 @@ enum WindowCensus {
         if t.lowercased().contains("touch bar") { return true }
         // Menubar / HUD / tiny chrome that CG reports as layer 0.
         if frame.height > 0, frame.height < 48, frame.width < 900 { return true }
+        // Full-width Chromium titlebar / PiP chrome reported as its own layer-0 window.
+        if BrowserProfile.isChromium(bundleID: bundleID), frame.height > 0, frame.height < 80, frame.width >= 600 {
+            return true
+        }
         if t.isEmpty && frame.width * frame.height < 180_000 { return true }
         if isNoisy(bundleID: bundleID), (t.isEmpty || t == owner), frame.width < 500 || frame.height < 350 {
             return true
@@ -210,18 +222,36 @@ enum WindowCensus {
 
         let ta = normalizedTitle(a.title, appName: a.appName)
         let tb = normalizedTitle(b.title, appName: b.appName)
+        // Chrome emits a short overlay/titlebar CG window for the same real window.
+        if framesOverlap(a.frame, b.frame), min(a.frame.height, b.frame.height) < 140 {
+            return true
+        }
 
-        // Same meaningful title → same tab/window, even if CG sizes differ by a few px.
-        if !ta.isEmpty, ta == tb { return true }
+        let profileA = BrowserProfile.name(from: a.title, bundleID: a.bundleID)
+        let profileB = BrowserProfile.name(from: b.title, bundleID: b.bundleID)
+        if profileA != profileB { return false }
+
+        let aGeneric = ta.isEmpty || ta == normalizedTitle(a.appName, appName: "")
+        let bGeneric = tb.isEmpty || tb == normalizedTitle(b.appName, appName: "")
+        let distinctAX: Bool = {
+            guard let axA = a.axElement, let axB = b.axElement else { return false }
+            return !CFEqual(axA, axB)
+        }()
+
+        // Two real AX windows are different Chrome/profile windows, even if both say “New Tab”.
+        if distinctAX, !aGeneric, !bGeneric { return false }
+
+        // Same title is not enough on its own: profiles can share a tab title.
+        if !ta.isEmpty, ta == tb, framesLikelySameWindow(a.frame, b.frame), (aGeneric || bGeneric || !distinctAX) {
+            // If AX says they are different real windows, keep both.
+            if distinctAX { return false }
+            return true
+        }
 
         // Overlapping frames: untitled twin, or app-name placeholder next to the real title.
         if framesOverlap(a.frame, b.frame) {
-            if ta.isEmpty || tb.isEmpty { return true }
-            if ta == normalizedTitle(a.appName, appName: "") || tb == normalizedTitle(b.appName, appName: "") {
-                return true
-            }
-            // Near-identical bounds (shadow / content split).
-            if similarSize(a.frame, b.frame) { return true }
+            if aGeneric || bGeneric { return true }
+            if similarSize(a.frame, b.frame), !distinctAX { return true }
         }
 
         // Minimized synthetic vs live CG entry for the same title.
@@ -275,6 +305,30 @@ enum WindowCensus {
         abs(a.width - b.width) <= 24 && abs(a.height - b.height) <= 24
     }
 
+    private static func framesLikelySameWindow(_ a: CGRect, _ b: CGRect) -> Bool {
+        if a.isEmpty || b.isEmpty { return true }
+        if framesOverlap(a, b) { return true }
+        return similarSize(a, b)
+            && abs(a.minX - b.minX) <= 24
+            && abs(a.minY - b.minY) <= 24
+    }
+
+    static func resolveAXWindow(for window: WindowModel) -> AXUIElement? {
+        if let existing = window.axElement {
+            var liveID: CGWindowID = 0
+            if PlyAXUIElementGetWindow(existing, &liveID) == .success, liveID == window.windowID {
+                return existing
+            }
+        }
+        let app = AXUIElementCreateApplication(window.pid)
+        return bestAXWindow(
+            in: app,
+            windowID: window.windowID,
+            matching: window.frame,
+            title: window.title
+        )
+    }
+
     private static func uint32(_ value: Any?) -> UInt32? {
         if let n = value as? NSNumber { return n.uint32Value }
         if let u = value as? UInt32 { return u }
@@ -319,12 +373,51 @@ enum WindowCensus {
         return windows
     }
 
-    private static func bestAXWindow(in app: AXUIElement, matching frame: CGRect, title: String) -> AXUIElement? {
+    private static func bestAXWindow(
+        in app: AXUIElement,
+        windowID: CGWindowID,
+        matching frame: CGRect,
+        title: String
+    ) -> AXUIElement? {
         let windows = axWindows(in: app)
-        if !title.isEmpty, let match = windows.first(where: { axString($0, kAXTitleAttribute) == title }) {
-            return match
+        guard !windows.isEmpty else { return nil }
+
+        for window in windows {
+            var axID: CGWindowID = 0
+            if PlyAXUIElementGetWindow(window, &axID) == .success, axID == windowID {
+                return window
+            }
         }
-        return windows.first
+
+        if !frame.isEmpty {
+            let framed = windows.filter { framesLikelySameWindow(axFrame($0), frame) }
+            if framed.count == 1 { return framed[0] }
+            if !title.isEmpty, let match = framed.first(where: { axString($0, kAXTitleAttribute) == title }) {
+                return match
+            }
+        }
+
+        if !title.isEmpty {
+            let titled = windows.filter { axString($0, kAXTitleAttribute) == title }
+            if titled.count == 1 { return titled[0] }
+        }
+
+        // Only fall back when the app truly has a single window.
+        return windows.count == 1 ? windows[0] : nil
+    }
+
+    private static func axFrame(_ element: AXUIElement) -> CGRect {
+        var posRef: AnyObject?
+        var sizeRef: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              let posRef, let sizeRef
+        else { return .zero }
+        var point = CGPoint.zero
+        var size = CGSize.zero
+        AXValueGetValue(unsafeBitCast(posRef, to: AXValue.self), .cgPoint, &point)
+        AXValueGetValue(unsafeBitCast(sizeRef, to: AXValue.self), .cgSize, &size)
+        return CGRect(origin: point, size: size)
     }
 
     private static func isMinimized(_ element: AXUIElement) -> Bool {
