@@ -11,6 +11,7 @@ final class AppController {
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var didPromptCmdTab = false
+    private var wakeObserver: NSObjectProtocol?
 
     private init() {}
 
@@ -47,8 +48,22 @@ final class AppController {
         eventTap.onCommit = { [weak self] in self?.switcher.commit() }
         eventTap.onCancel = { [weak self] in self?.switcher.cancel() }
         eventTap.onSearchChar = { [weak self] ch in self?.switcher.appendSearch(ch) }
-        eventTap.onInstalled = { PlyLog.write("⌘Tab ready") }
+        eventTap.onInstalled = {
+            CodeIdentity.markBound()
+            PlyLog.write("⌘Tab ready cdhash=\(CodeIdentity.cdHash.prefix(12))")
+        }
         if settings.enableCmdTab { eventTap.start() }
+
+        if wakeObserver == nil {
+            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                PlyLog.write("wake — checking ⌘Tab tap")
+                self?.eventTap.tick()
+            }
+        }
 
         switcher.onSessionEnded = { [weak self] in
             self?.carbon.noteSessionEnded()
@@ -67,8 +82,12 @@ final class AppController {
             }
         } else if settings.enableCmdTab && !eventTap.isInstalled && !didPromptCmdTab {
             didPromptCmdTab = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                FixCmdTab.run()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+                guard let self, self.settings.enableCmdTab, !self.eventTap.isInstalled else { return }
+                if CodeIdentity.shouldPromptRebind {
+                    CodeIdentity.markPrompted()
+                }
+                FixCmdTab.run(afterUpdate: CodeIdentity.buildChangedSinceBind)
             }
         } else if eventTap.isInstalled && !Permissions.accessibilityTrusted {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
@@ -78,6 +97,10 @@ final class AppController {
     }
 
     func stop() {
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
         carbon.stop()
         eventTap.stop()
         switcher.cancel()

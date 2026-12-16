@@ -533,6 +533,8 @@ final class AppChipView: NSView {
     private let countBadge = NSTextField(labelWithString: "")
     private let size: CGFloat
     private var tracking: NSTrackingArea?
+    private var selected = false
+    private var hovered = false
 
     init(size: CGFloat) {
         self.size = size
@@ -582,6 +584,7 @@ final class AppChipView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(icon: NSImage, title: String, selected: Bool, count: Int) {
+        self.selected = selected
         iconView.image = icon
         titleLabel.stringValue = title
         if count > 1 {
@@ -590,10 +593,20 @@ final class AppChipView: NSView {
         } else {
             countBadge.isHidden = true
         }
-        layer?.borderColor = selected ? NSColor.controlAccentColor.cgColor : NSColor.clear.cgColor
-        layer?.backgroundColor = selected
-            ? NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
-            : NSColor.clear.cgColor
+        applyChrome()
+    }
+
+    private func applyChrome() {
+        if selected {
+            layer?.borderColor = NSColor.controlAccentColor.cgColor
+            layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
+        } else if hovered {
+            layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.34).cgColor
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
+        } else {
+            layer?.borderColor = NSColor.clear.cgColor
+            layer?.backgroundColor = NSColor.clear.cgColor
+        }
     }
 
     override func updateTrackingAreas() {
@@ -609,13 +622,26 @@ final class AppChipView: NSView {
         tracking = area
     }
 
-    override func mouseEntered(with event: NSEvent) { onHover?() }
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        applyChrome()
+        onHover?()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        applyChrome()
+    }
+
     override func mouseDown(with event: NSEvent) { onClick?() }
 }
 
 final class WindowPillView: NSView {
     var onClick: (() -> Void)?
     private let label = NSTextField(labelWithString: "")
+    private var tracking: NSTrackingArea?
+    private var selected = false
+    private var hovered = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -639,13 +665,45 @@ final class WindowPillView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(title: String, selected: Bool) {
+        self.selected = selected
         label.stringValue = title
-        layer?.borderColor = selected
-            ? NSColor.controlAccentColor.cgColor
-            : NSColor.separatorColor.cgColor
-        layer?.backgroundColor = selected
-            ? NSColor.controlAccentColor.withAlphaComponent(0.2).cgColor
-            : NSColor.labelColor.withAlphaComponent(0.06).cgColor
+        applyChrome()
+    }
+
+    private func applyChrome() {
+        if selected {
+            layer?.borderColor = NSColor.controlAccentColor.cgColor
+            layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.2).cgColor
+        } else if hovered {
+            layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.38).cgColor
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
+        } else {
+            layer?.borderColor = NSColor.separatorColor.cgColor
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        applyChrome()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        applyChrome()
     }
 
     override func mouseDown(with event: NSEvent) { onClick?() }
@@ -670,6 +728,8 @@ final class TileView: NSView {
     private let countBadge = NSTextField(labelWithString: "")
     private let style: SwitcherStyle
     private var tracking: NSTrackingArea?
+    private var selected = false
+    private var hovered = false
 
     init(tileWidth: CGFloat, previewHeight: CGFloat, style: SwitcherStyle) {
         self.style = style
@@ -839,10 +899,21 @@ final class TileView: NSView {
             break
         }
 
-        layer?.borderColor = selected ? NSColor.controlAccentColor.cgColor : NSColor.clear.cgColor
-        layer?.backgroundColor = selected
-            ? NSColor.controlAccentColor.withAlphaComponent(0.2).cgColor
-            : NSColor.clear.cgColor
+        self.selected = selected
+        applyChrome()
+    }
+
+    private func applyChrome() {
+        if selected {
+            layer?.borderColor = NSColor.controlAccentColor.cgColor
+            layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.2).cgColor
+        } else if hovered {
+            layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.34).cgColor
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
+        } else {
+            layer?.borderColor = NSColor.clear.cgColor
+            layer?.backgroundColor = NSColor.clear.cgColor
+        }
     }
 
     @objc private func menuClose() { onClose?() }
@@ -862,7 +933,17 @@ final class TileView: NSView {
         tracking = area
     }
 
-    override func mouseEntered(with event: NSEvent) { onHover?() }
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        applyChrome()
+        onHover?()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        applyChrome()
+    }
+
     override func mouseDown(with event: NSEvent) {
         if event.clickCount >= 1 { onClick?() }
     }

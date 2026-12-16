@@ -23,6 +23,7 @@ swiftc -O \
   -framework CoreGraphics \
   -framework Combine \
   -framework Carbon \
+  -framework Security \
   -o "$MACOS/Ply" \
   ${SOURCES[@]}
 

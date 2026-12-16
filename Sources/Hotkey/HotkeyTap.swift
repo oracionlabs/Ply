@@ -20,23 +20,30 @@ final class HotkeyTap: @unchecked Sendable {
     private var sessionActive = false
     private var retryTimer: Timer?
     private var installAttempts = 0
+    private var didRequestListen = false
+    private var started = false
 
     private let keyTab: CGKeyCode = 48
     private let keyEscape: CGKeyCode = 53
     private let keyGrave: CGKeyCode = 50
 
-    var isInstalled: Bool { tap != nil }
+    var isInstalled: Bool {
+        guard let tap else { return false }
+        return CFMachPortIsValid(tap)
+    }
 
     func start() {
-        installTapIfPossible()
+        started = true
+        tick()
         retryTimer?.invalidate()
-        // Keep trying — user may grant Input Monitoring after launch.
+        // Watchdog: grant can arrive later, and the tap can die after sleep or timeout.
         retryTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            self?.installTapIfPossible()
+            self?.tick()
         }
     }
 
     func stop() {
+        started = false
         retryTimer?.invalidate()
         retryTimer = nil
         tearDownTap()
@@ -45,6 +52,23 @@ final class HotkeyTap: @unchecked Sendable {
 
     func abortSession() {
         sessionActive = false
+    }
+
+    /// Re-enable or reinstall after sleep, user-input disable, or a stale port.
+    func tick() {
+        guard started else { return }
+        if let tap {
+            if CFMachPortIsValid(tap) {
+                if !CGEvent.tapIsEnabled(tap: tap) {
+                    CGEvent.tapEnable(tap: tap, enable: true)
+                    PlyLog.write("event tap was disabled — re-enabled")
+                }
+                return
+            }
+            PlyLog.write("event tap invalid — reinstalling")
+            tearDownTap()
+        }
+        installTapIfPossible()
     }
 
     private func installTapIfPossible() {
@@ -87,16 +111,18 @@ final class HotkeyTap: @unchecked Sendable {
         guard let port else {
             if installAttempts == 1 || installAttempts % 15 == 0 {
                 PlyLog.write(
-                    "⌘Tab waiting — listen=\(CGPreflightListenEventAccess()) ax=\(AXIsProcessTrusted()) (enable Input Monitoring for /Applications/Ply.app)"
+                    "⌘Tab waiting — listen=\(CGPreflightListenEventAccess()) ax=\(AXIsProcessTrusted()) cdhash=\(CodeIdentity.cdHash.prefix(12)) changed=\(CodeIdentity.buildChangedSinceBind) (enable Input Monitoring for /Applications/Ply.app)"
                 )
-                _ = CGRequestListenEventAccess()
+                if !didRequestListen {
+                    didRequestListen = true
+                    _ = CGRequestListenEventAccess()
+                }
             }
             return
         }
 
         tap = port
-        retryTimer?.invalidate()
-        retryTimer = nil
+        CodeIdentity.markBound()
 
         let thread = Thread { [weak self] in
             guard let self else { return }

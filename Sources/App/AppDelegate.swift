@@ -172,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func testSwitcher() { controller.testSwitcher() }
     @objc private func openSettings() { controller.showSettings() }
     @objc private func openOnboarding() { controller.showOnboarding() }
-    @objc private func fixCmdTab() { FixCmdTab.run() }
+    @objc private func fixCmdTab() { FixCmdTab.run(afterUpdate: CodeIdentity.buildChangedSinceBind) }
     @objc private func openAX() {
         FixAccessibility.run()
     }
