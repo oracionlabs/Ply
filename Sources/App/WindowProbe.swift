@@ -14,7 +14,7 @@ enum WindowProbe {
         PlyLog.write("probe-windows: \(windows.count) census entries")
         for window in windows {
             PlyLog.write(
-                "probe-windows window id=\(window.windowID) app=\(window.appName) space=\(window.onOtherSpace) “\(window.title)”"
+                "probe-windows window id=\(window.windowID) app=\(window.appName) space=\(window.onOtherSpace) full=\(window.fullscreen) screen=\(window.screenName ?? "-") “\(window.title)”"
             )
         }
         for window in windows where BrowserProfile.isChromium(bundleID: window.bundleID) || window.appName.localizedCaseInsensitiveContains("Chrome") {

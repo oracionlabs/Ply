@@ -50,27 +50,112 @@ enum BrowserProfile {
         return base
     }
 
+    static func isFirefox(bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        let lower = bundleID.lowercased()
+        return lower.contains("mozilla") || lower.contains("firefox")
+    }
+
+    static func isSafari(bundleID: String?) -> Bool {
+        bundleID == "com.apple.Safari" || bundleID == "com.apple.SafariTechnologyPreview"
+    }
+
+    static func usesProfiles(bundleID: String?) -> Bool {
+        isChromium(bundleID: bundleID) || isFirefox(bundleID: bundleID) || isSafari(bundleID: bundleID)
+    }
+
     static func displayName(appName: String, title: String, bundleID: String?, profile: String? = nil) -> String {
-        guard isChromium(bundleID: bundleID) else { return appName }
-        let label = profile ?? name(from: title, bundleID: bundleID) ?? ProfileCatalog.defaultDisplayName(bundleID: bundleID)
+        guard usesProfiles(bundleID: bundleID) else { return appName }
+        let label = profile
+            ?? name(from: title, bundleID: bundleID)
+            ?? (isChromium(bundleID: bundleID) ? ProfileCatalog.defaultDisplayName(bundleID: bundleID) : nil)
+        guard let label, !label.isEmpty else { return appName }
         return "\(appName) · \(label)"
     }
 
     static func resolvedProfile(title: String, axTitle: String?, document: String?, bundleID: String?) -> String? {
-        guard isChromium(bundleID: bundleID) else { return nil }
-        if let fromTitle = name(from: title, bundleID: bundleID) {
-            return ProfileCatalog.displayName(bundleID: bundleID, profile: fromTitle)
+        if isChromium(bundleID: bundleID) {
+            if let fromTitle = name(from: title, bundleID: bundleID) {
+                return ProfileCatalog.displayName(bundleID: bundleID, profile: fromTitle)
+            }
+            if let axTitle, let fromAX = name(from: axTitle, bundleID: bundleID) {
+                return ProfileCatalog.displayName(bundleID: bundleID, profile: fromAX)
+            }
+            if let document {
+                let path = document.hasPrefix("file:") ? (URL(string: document)?.path ?? document) : document
+                if let fromDoc = ProfileCatalog.profileKey(fromPath: path) {
+                    return ProfileCatalog.displayName(bundleID: bundleID, profile: fromDoc)
+                }
+            }
+            return ProfileCatalog.defaultDisplayName(bundleID: bundleID)
         }
-        if let axTitle, let fromAX = name(from: axTitle, bundleID: bundleID) {
-            return ProfileCatalog.displayName(bundleID: bundleID, profile: fromAX)
+        if isFirefox(bundleID: bundleID) {
+            if let document {
+                let path = document.hasPrefix("file:") ? (URL(string: document)?.path ?? document) : document
+                if let fromDoc = FirefoxProfiles.name(fromPath: path) { return fromDoc }
+            }
+            return FirefoxProfiles.defaultName
         }
-        if let document {
-            let path = document.hasPrefix("file:") ? (URL(string: document)?.path ?? document) : document
-            if let fromDoc = ProfileCatalog.profileKey(fromPath: path) {
-                return ProfileCatalog.displayName(bundleID: bundleID, profile: fromDoc)
+        if isSafari(bundleID: bundleID) {
+            return SafariProfiles.name(fromTitle: title) ?? SafariProfiles.name(fromTitle: axTitle ?? "")
+        }
+        return nil
+    }
+}
+
+enum FirefoxProfiles {
+    static var defaultName: String? {
+        profiles().first(where: { $0.isDefault })?.name ?? profiles().first?.name
+    }
+
+    static func name(fromPath path: String) -> String? {
+        let parts = path.split(separator: "/").map(String.init)
+        guard let idx = parts.firstIndex(of: "Profiles"), idx + 1 < parts.count else { return nil }
+        let folder = parts[idx + 1]
+        return profiles().first(where: { $0.folder == folder || folder.hasSuffix($0.folder) })?.name
+    }
+
+    private static func profiles() -> [(name: String, folder: String, isDefault: Bool)] {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Firefox/profiles.ini")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        var result: [(String, String, Bool)] = []
+        var name = ""
+        var path = ""
+        var isDefault = false
+        func flush() {
+            guard !name.isEmpty, !path.isEmpty else { return }
+            let folder = path.split(separator: "/").last.map(String.init) ?? path
+            result.append((name, folder, isDefault))
+        }
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("[") {
+                flush()
+                name = ""; path = ""; isDefault = false
+                continue
+            }
+            if line.hasPrefix("Name=") { name = String(line.dropFirst(5)) }
+            if line.hasPrefix("Path=") { path = String(line.dropFirst(5)) }
+            if line == "Default=1" { isDefault = true }
+        }
+        flush()
+        return result
+    }
+}
+
+enum SafariProfiles {
+    static func name(fromTitle title: String) -> String? {
+        let markers = [" — ", " - Safari - ", " – "]
+        for marker in markers {
+            if let range = title.range(of: marker, options: [.backwards]) {
+                let tail = String(title[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !tail.isEmpty, tail.caseInsensitiveCompare("Safari") != .orderedSame {
+                    return tail
+                }
             }
         }
-        return ProfileCatalog.defaultDisplayName(bundleID: bundleID)
+        return nil
     }
 }
 

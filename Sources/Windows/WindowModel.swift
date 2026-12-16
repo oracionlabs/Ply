@@ -11,11 +11,17 @@ struct WindowModel: Identifiable, Hashable {
     let minimized: Bool
     let hidden: Bool
     let onOtherSpace: Bool
+    let fullscreen: Bool
     let profileName: String?
+    let screenName: String?
     let axElement: AXUIElement?
 
     var hideKey: String {
         "\(bundleID ?? "pid:\(pid)")|\(profileName ?? "")|\(title.lowercased())"
+    }
+
+    var hideRecord: String {
+        "id:\(windowID)|\(appName)|\(title)"
     }
 
     var id: CGWindowID { windowID }
@@ -24,7 +30,9 @@ struct WindowModel: Identifiable, Hashable {
         var parts: [String] = []
         if minimized { parts.append("Minimized") }
         if hidden { parts.append("Hidden") }
+        if fullscreen { parts.append("Fullscreen") }
         if onOtherSpace { parts.append("Space") }
+        if let screenName, NSScreen.screens.count > 1 { parts.append(screenName) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

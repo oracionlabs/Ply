@@ -71,7 +71,45 @@ enum WindowGrouping {
         }
     }
 
-    static func make(windows: [WindowModel], groupByApp: Bool) -> [SwitcherEntry] {
-        groupByApp ? byApp(windows) : flat(windows)
+    static func make(windows: [WindowModel], groupByApp: Bool, ungroup: (String?) -> Bool = { _ in false }) -> [SwitcherEntry] {
+        guard groupByApp else { return flat(windows) }
+        var grouped: [WindowModel] = []
+        var loose: [WindowModel] = []
+        for window in windows {
+            if ungroup(window.bundleID) {
+                loose.append(window)
+            } else {
+                grouped.append(window)
+            }
+        }
+        let groupedEntries = byApp(grouped)
+        let looseEntries = flat(loose)
+        var remainingLoose = looseEntries
+        var out: [SwitcherEntry] = []
+        var seenGroups = Set<String>()
+        for window in windows {
+            if ungroup(window.bundleID) {
+                if let idx = remainingLoose.firstIndex(where: { $0.focused.windowID == window.windowID }) {
+                    out.append(remainingLoose.remove(at: idx))
+                }
+            } else {
+                let key: String = {
+                    let base = window.bundleID ?? "pid:\(window.pid)"
+                    if let profile = window.profileName, !profile.isEmpty {
+                        return "\(base)|\(profile.lowercased())"
+                    }
+                    return BrowserProfile.groupingKey(
+                        bundleID: window.bundleID,
+                        pid: window.pid,
+                        title: window.title
+                    )
+                }()
+                if seenGroups.insert(key).inserted,
+                   let entry = groupedEntries.first(where: { $0.id == "a:\(key)" }) {
+                    out.append(entry)
+                }
+            }
+        }
+        return out
     }
 }

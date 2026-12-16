@@ -234,6 +234,19 @@ final class HotkeyTap: @unchecked Sendable {
                 return nil
             }
 
+            if sessionActive, flags.contains(.maskCommand), keycode == 9 {
+                let paste = NSPasteboard.general.string(forType: .string) ?? ""
+                let search = onSearchChar
+                DispatchQueue.main.async { search?(paste) }
+                return nil
+            }
+
+            if sessionActive, Self.isNavKey(keycode) {
+                let action = onSessionKey
+                DispatchQueue.main.async { action?(UInt16(keycode), shift) }
+                return nil
+            }
+
             if sessionActive, !shift, Self.isSessionAction(keycode) {
                 let action = onSessionKey
                 DispatchQueue.main.async { action?(UInt16(keycode), false) }
@@ -258,6 +271,13 @@ final class HotkeyTap: @unchecked Sendable {
         switch keycode {
         case 13, 12, 46, 4, 3, 7: return true // W Q M H F X
         case 18, 19, 20, 21, 23, 22, 26, 28, 25: return true // 1-9
+        default: return isNavKey(keycode)
+        }
+    }
+
+    static func isNavKey(_ keycode: CGKeyCode) -> Bool {
+        switch keycode {
+        case 123, 124, 125, 126, 115, 119, 116, 121: return true
         default: return false
         }
     }

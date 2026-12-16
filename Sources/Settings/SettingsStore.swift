@@ -28,9 +28,14 @@ final class SettingsStore: ObservableObject {
         static let fallbackChord = "fallbackChord"
         static let withinAppKey = "withinAppKey"
         static let holdDelay = "holdDelay"
+        static let holdDelayMs = "holdDelayMs"
         static let cmdTabExceptions = "cmdTabExceptions"
         static let hiddenWindows = "hiddenWindows"
+        static let ungroupApps = "ungroupApps"
     }
+
+    static let defaultBlacklist = ["com.omnissa", "com.vmware.horizon", "com.sshwing"]
+    static let defaultUngroupApps = ["com.google.Chrome", "com.microsoft.edgemac", "com.apple.finder"]
 
     @Published var includeMinimized: Bool { didSet { save(includeMinimized, Keys.includeMinimized) } }
     @Published var includeHidden: Bool { didSet { save(includeHidden, Keys.includeHidden) } }
@@ -72,16 +77,22 @@ final class SettingsStore: ObservableObject {
         didSet { UserDefaults.standard.set(Int(withinAppKey), forKey: Keys.withinAppKey) }
     }
     @Published var holdDelay: Bool { didSet { save(holdDelay, Keys.holdDelay) } }
+    @Published var holdDelayMs: Int {
+        didSet { UserDefaults.standard.set(holdDelayMs, forKey: Keys.holdDelayMs) }
+    }
     @Published var cmdTabExceptions: [String] {
         didSet { UserDefaults.standard.set(cmdTabExceptions, forKey: Keys.cmdTabExceptions) }
     }
     @Published var hiddenWindows: [String] {
         didSet { UserDefaults.standard.set(hiddenWindows, forKey: Keys.hiddenWindows) }
     }
+    @Published var ungroupApps: [String] {
+        didSet { UserDefaults.standard.set(ungroupApps, forKey: Keys.ungroupApps) }
+    }
 
     init() {
         let d = UserDefaults.standard
-        includeMinimized = d.object(forKey: Keys.includeMinimized) as? Bool ?? false
+        includeMinimized = d.object(forKey: Keys.includeMinimized) as? Bool ?? true
         includeHidden = d.object(forKey: Keys.includeHidden) as? Bool ?? true
         includeOtherSpaces = d.object(forKey: Keys.includeOtherSpaces) as? Bool ?? true
         currentDisplayOnly = d.object(forKey: Keys.currentDisplayOnly) as? Bool ?? false
@@ -103,9 +114,16 @@ final class SettingsStore: ObservableObject {
         } else {
             withinAppKey = HotkeyChord.grave
         }
-        holdDelay = d.object(forKey: Keys.holdDelay) as? Bool ?? true
+        let delayOn = d.object(forKey: Keys.holdDelay) as? Bool ?? true
+        holdDelay = delayOn
+        if d.object(forKey: Keys.holdDelayMs) != nil {
+            holdDelayMs = d.integer(forKey: Keys.holdDelayMs)
+        } else {
+            holdDelayMs = delayOn ? 180 : 0
+        }
         cmdTabExceptions = d.stringArray(forKey: Keys.cmdTabExceptions) ?? []
         hiddenWindows = d.stringArray(forKey: Keys.hiddenWindows) ?? []
+        ungroupApps = d.stringArray(forKey: Keys.ungroupApps) ?? Self.defaultUngroupApps
         // Prefer native strip+preview; migrate blank/unknown values.
         if let raw = d.string(forKey: Keys.style), let parsed = SwitcherStyle(rawValue: raw) {
             style = parsed
@@ -113,8 +131,7 @@ final class SettingsStore: ObservableObject {
             style = .native
         }
         defaultFilter = DefaultFilter(rawValue: d.string(forKey: Keys.defaultFilter) ?? "") ?? .allWindows
-        blacklist = d.stringArray(forKey: Keys.blacklist)
-            ?? ["com.omnissa", "com.vmware.horizon", "com.sshwing"]
+        blacklist = d.stringArray(forKey: Keys.blacklist) ?? Self.defaultBlacklist
         onboardingDone = d.bool(forKey: Keys.onboardingDone)
 
         let map = d.dictionary(forKey: Keys.sizeByDisplay) as? [String: String] ?? [:]
@@ -162,13 +179,47 @@ final class SettingsStore: ObservableObject {
     }
 
     func isWindowHidden(_ window: WindowModel) -> Bool {
-        hiddenWindows.contains(window.hideKey)
+        let idPrefix = "id:\(window.windowID)"
+        if hiddenWindows.contains(where: { $0 == idPrefix || $0.hasPrefix(idPrefix + "|") }) {
+            return true
+        }
+        return hiddenWindows.contains(window.hideKey)
     }
 
     func hideWindow(_ window: WindowModel) {
-        let key = window.hideKey
-        guard !hiddenWindows.contains(key) else { return }
+        let key = window.hideRecord
+        guard !isWindowHidden(window) else { return }
         hiddenWindows.append(key)
+    }
+
+    func hiddenWindowLabel(_ entry: String) -> String {
+        let parts = entry.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+        if parts.first?.hasPrefix("id:") == true, parts.count >= 3 {
+            return "\(parts[1]) — \(parts[2])"
+        }
+        return entry
+    }
+
+    func isUngrouped(bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        let lower = bundleID.lowercased()
+        return ungroupApps.contains { lower == $0.lowercased() || lower.hasPrefix($0.lowercased()) }
+    }
+
+    func addUngroupApp(_ entry: String) {
+        let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !ungroupApps.contains(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) else { return }
+        ungroupApps.append(trimmed)
+    }
+
+    func removeUngroupApp(_ entry: String) {
+        ungroupApps.removeAll { $0 == entry }
+    }
+
+    func restoreDefaultBlacklist() {
+        for item in Self.defaultBlacklist where !blacklist.contains(item) {
+            blacklist.append(item)
+        }
     }
 
     func unhideWindow(_ key: String) {

@@ -100,6 +100,7 @@ enum WindowCensus {
                 document: document,
                 bundleID: app.bundleIdentifier
             )
+            let fullscreen = axWindow.map { axBool($0, "AXFullScreen") } ?? false
             let model = WindowModel(
                 windowID: windowID,
                 pid: pid,
@@ -114,8 +115,10 @@ enum WindowCensus {
                 frame: frame,
                 minimized: false,
                 hidden: hidden,
-                onOtherSpace: onOtherSpace,
+                onOtherSpace: onOtherSpace || fullscreen && !onScreen,
+                fullscreen: fullscreen,
                 profileName: profile,
+                screenName: DisplayInfo.name(for: frame),
                 axElement: axWindow
             )
             if settings.isWindowHidden(model) { continue }
@@ -163,7 +166,9 @@ enum WindowCensus {
                         minimized: true,
                         hidden: app.isHidden,
                         onOtherSpace: false,
+                        fullscreen: false,
                         profileName: profile,
+                        screenName: nil,
                         axElement: axWindow
                     )
                     if settings.isWindowHidden(model) { continue }
@@ -447,6 +452,14 @@ enum WindowCensus {
         AXValueGetValue(unsafeBitCast(posRef, to: AXValue.self), .cgPoint, &point)
         AXValueGetValue(unsafeBitCast(sizeRef, to: AXValue.self), .cgSize, &size)
         return CGRect(origin: point, size: size)
+    }
+
+    private static func axBool(_ element: AXUIElement, _ attribute: String) -> Bool {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
+            return false
+        }
+        return (value as? Bool) ?? (value as? NSNumber)?.boolValue ?? false
     }
 
     private static func isMinimized(_ element: AXUIElement) -> Bool {

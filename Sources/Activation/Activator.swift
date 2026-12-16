@@ -9,8 +9,9 @@ enum Activator {
             app.unhide()
         }
         if window.minimized { deminimize(window) }
-        if window.onOtherSpace {
+        if window.onOtherSpace || window.fullscreen {
             deminimize(window)
+            SpaceSwitcher.moveToSpace(of: window)
         }
 
         guard let app = NSRunningApplication(processIdentifier: window.pid) else {
@@ -25,9 +26,12 @@ enum Activator {
             _ = app.activate()
             raise(window)
         }
-        let delays: [Double] = window.onOtherSpace ? [0.05, 0.16, 0.35, 0.55] : [0.05, 0.16]
+        let delays: [Double] = (window.onOtherSpace || window.fullscreen) ? [0.05, 0.16, 0.35, 0.55, 0.8] : [0.05, 0.16]
         for delay in delays {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                if window.onOtherSpace || window.fullscreen {
+                    SpaceSwitcher.moveToSpace(of: window)
+                }
                 _ = app.activate()
                 raise(window)
             }

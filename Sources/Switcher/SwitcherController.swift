@@ -87,10 +87,11 @@ final class SwitcherController {
         originalFrontApp = NSWorkspace.shared.frontmostApplication
         pendingShow = true
         prefetchSelection()
-        if settings.holdDelay {
+        let delay = settings.holdDelay ? max(settings.holdDelayMs, 0) : 0
+        if delay > 0 {
             let work = DispatchWorkItem { [weak self] in self?.revealPanel() }
             showWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(delay) / 1000.0, execute: work)
         } else {
             revealPanel()
             peekSelected()
@@ -165,6 +166,28 @@ final class SwitcherController {
 
     func handleSessionKey(_ keyCode: UInt16, shift: Bool) {
         if pendingShow { revealPanel() }
+        switch keyCode {
+        case 123, 126: // left / up
+            cycle(by: -1)
+            return
+        case 124, 125: // right / down
+            cycle(by: 1)
+            return
+        case 115: // home
+            select(0, fromHover: false)
+            return
+        case 119: // end
+            if !entries.isEmpty { select(entries.count - 1, fromHover: false) }
+            return
+        case 116: // page up
+            cycle(by: -max(entries.count / 3, 1))
+            return
+        case 121: // page down
+            cycle(by: max(entries.count / 3, 1))
+            return
+        default:
+            break
+        }
         if !searchText.isEmpty || shift {
             if let ch = searchCharacter(keyCode: keyCode, shift: shift) {
                 appendSearch(ch)
@@ -210,11 +233,11 @@ final class SwitcherController {
     func appendSearch(_ scalar: String) {
         if scalar == "\u{7f}" || scalar == "\u{8}" {
             if !searchText.isEmpty { searchText.removeLast() }
-        } else if scalar.count == 1, let ch = scalar.unicodeScalars.first,
-                  CharacterSet.alphanumerics.union(.whitespaces).contains(ch) {
-            searchText.append(scalar)
         } else {
-            return
+            let allowed = CharacterSet.alphanumerics.union(.whitespaces).union(.punctuationCharacters)
+            let filtered = String(scalar.unicodeScalars.filter { allowed.contains($0) })
+            guard !filtered.isEmpty else { return }
+            searchText.append(filtered)
         }
         applySearch(searchText)
     }
@@ -249,7 +272,11 @@ final class SwitcherController {
 
     private func rebuildEntries(from windows: [WindowModel]) {
         let group = settings?.groupByApp == true
-        entries = WindowGrouping.make(windows: windows, groupByApp: group)
+        entries = WindowGrouping.make(
+            windows: windows,
+            groupByApp: group,
+            ungroup: { self.settings?.isUngrouped(bundleID: $0) == true }
+        )
     }
 
     private func applySearch(_ text: String) {
@@ -258,18 +285,20 @@ final class SwitcherController {
         if text.isEmpty {
             filtered = allWindows
         } else {
-            let q = text.lowercased()
-            filtered = allWindows.filter {
-                $0.title.lowercased().contains(q) || $0.appName.lowercased().contains(q)
-            }
+            filtered = allWindows.filter { Self.matches($0, query: text) }
         }
         rebuildEntries(from: filtered)
-        selection = entries.isEmpty ? 0 : min(selection, entries.count - 1)
-        if selection == 0, entries.count > 1, text.isEmpty {
-            selection = 1
+        if text.isEmpty {
+            selection = entries.isEmpty ? 0 : min(selection, entries.count - 1)
+            if selection == 0, entries.count > 1 {
+                selection = 1
+            }
+        } else {
+            selection = 0
         }
         if pendingShow { revealPanel() }
         refreshPanel()
+        prefetchSelection()
         peekSelected()
         onSearchChanged?(searchText)
     }
@@ -297,10 +326,7 @@ final class SwitcherController {
         if searchText.isEmpty {
             filtered = allWindows
         } else {
-            let q = searchText.lowercased()
-            filtered = allWindows.filter {
-                $0.title.lowercased().contains(q) || $0.appName.lowercased().contains(q)
-            }
+            filtered = allWindows.filter { Self.matches($0, query: searchText) }
         }
         rebuildEntries(from: filtered)
         if entries.isEmpty {
@@ -351,6 +377,33 @@ final class SwitcherController {
         let flat = entries.flatMap(\.windows)
         let priority = entries.indices.contains(selection) ? entries[selection].focused.windowID : nil
         thumbnails.prefetch(windows: flat, prioritize: priority)
+    }
+
+    static func matches(_ window: WindowModel, query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return true }
+        let hay = [
+            window.title,
+            window.appName,
+            window.profileName ?? "",
+            window.screenName ?? "",
+        ].joined(separator: " ").lowercased()
+        if hay.contains(q) { return true }
+        let tokens = q.split(whereSeparator: \.isWhitespace).map(String.init)
+        if !tokens.isEmpty, tokens.allSatisfy({ hay.contains($0) }) { return true }
+        return Self.isSubsequence(q.filter { !$0.isWhitespace }, of: hay)
+    }
+
+    private static func isSubsequence(_ needle: String, of hay: String) -> Bool {
+        guard !needle.isEmpty else { return true }
+        var i = needle.startIndex
+        for ch in hay {
+            if ch == needle[i] {
+                i = needle.index(after: i)
+                if i == needle.endIndex { return true }
+            }
+        }
+        return false
     }
 
     private static func digitIndex(_ keyCode: UInt16) -> Int? {

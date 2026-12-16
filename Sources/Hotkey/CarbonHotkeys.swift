@@ -148,8 +148,9 @@ final class CarbonHotkeys {
             if event.type == .keyDown {
                 let code = event.keyCode
                 if code == 53 || code == self?.fallback.keyCode || code == self?.withinAppKey
-                    || code == 123 || code == 124 || code == 36 || code == 76
-                    || HotkeyTap.isSessionAction(CGKeyCode(code)) {
+                    || code == 36 || code == 76
+                    || HotkeyTap.isSessionAction(CGKeyCode(code))
+                    || HotkeyTap.isNavKey(CGKeyCode(code)) {
                     return nil
                 }
             }
@@ -202,12 +203,12 @@ final class CarbonHotkeys {
                 onCycle?(event.modifierFlags.contains(.shift) ? -1 : 1)
                 return
             }
-            if event.keyCode == 123 {
-                onCycle?(-1)
+            if event.modifierFlags.contains(.command), event.keyCode == 9 {
+                onSearchChar?(NSPasteboard.general.string(forType: .string) ?? "")
                 return
             }
-            if event.keyCode == 124 {
-                onCycle?(1)
+            if HotkeyTap.isNavKey(CGKeyCode(event.keyCode)) {
+                onSessionKey?(event.keyCode, event.modifierFlags.contains(.shift))
                 return
             }
             if !event.modifierFlags.contains(.shift), HotkeyTap.isSessionAction(CGKeyCode(event.keyCode)) {

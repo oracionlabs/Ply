@@ -51,6 +51,8 @@ struct SettingsView: View {
     @State private var pane: SettingsPane = .general
     @State private var blacklistDraft = ""
     @State private var exceptionDraft = ""
+    @State private var ungroupDraft = ""
+    @State private var runningApps: [(name: String, bundleID: String)] = []
     @State private var axOn = false
     @State private var listenOn = false
     @State private var scOn = false
@@ -305,6 +307,8 @@ struct SettingsView: View {
                 tipRow("W / Q / M / H", "Close, quit, minimize, hide — Shift types the letter")
                 tipRow("F / X", "Toggle fullscreen, hide this window from Ply")
                 tipRow("1 – 9", "Jump to that tile while search is empty")
+                tipRow("← → ↑ ↓", "Move selection, including past the ninth tile")
+                tipRow("⌘V", "Paste into search")
                 tipRow("Esc", "Cancel without switching")
                 tipRow("Release modifiers", "Focus the highlighted window")
             }
@@ -365,6 +369,11 @@ struct SettingsView: View {
                 Text("Leave raise-on-hover off if you only want the highlight to move.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if !store.hoverSelects {
+                    Text("Hover select is off. Tiles highlight when you Tab or click.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             }
 
             settingsCard(title: "Keyboard preview", subtitle: nil) {
@@ -375,11 +384,28 @@ struct SettingsView: View {
                 Toggle(isOn: $store.holdDelay) {
                     settingLabel("Hold delay", "Wait a beat before showing the switcher, so a quick tap stays quiet")
                 }
+                if store.holdDelay {
+                    HStack {
+                        Text("Delay")
+                        Slider(
+                            value: Binding(
+                                get: { Double(store.holdDelayMs) },
+                                set: { store.holdDelayMs = Int($0.rounded()) }
+                            ),
+                            in: 40...400,
+                            step: 20
+                        )
+                        Text("\(store.holdDelayMs) ms")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 56, alignment: .trailing)
+                    }
+                }
             }
 
             settingsCard(title: "Which windows", subtitle: "Control what appears in the switcher.") {
                 Toggle(isOn: $store.groupByApp) {
-                    settingLabel("Group windows by app", "One icon per app; ⌘` cycles that app’s windows")
+                    settingLabel("Group windows by app", "One icon per app; Chrome and Edge profiles stay separate chips. ⌘` cycles that group’s windows")
                 }
                 Divider().opacity(0.4)
                 Toggle(isOn: $store.includeMinimized) {
@@ -391,7 +417,7 @@ struct SettingsView: View {
                 }
                 Divider().opacity(0.4)
                 Toggle(isOn: $store.includeOtherSpaces) {
-                    settingLabel("Include other Spaces", "Best-effort for windows off this Space")
+                    settingLabel("Include other Spaces", "Lists windows on other Spaces and fullscreen Spaces, then switches there on commit")
                 }
                 Divider().opacity(0.4)
                 Toggle(isOn: $store.currentDisplayOnly) {
@@ -406,6 +432,55 @@ struct SettingsView: View {
                 Divider().opacity(0.4)
                 Toggle(isOn: $store.midClickClose) {
                     settingLabel("Middle-click closes", "Close a window from its tile")
+                }
+            }
+
+            settingsCard(
+                title: "Keep ungrouped",
+                subtitle: "These apps stay one tile per window even when Group windows by app is on."
+            ) {
+                if store.ungroupApps.isEmpty {
+                    Text("No ungrouped apps.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 8)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(store.ungroupApps.enumerated()), id: \.element) { index, entry in
+                            HStack {
+                                Image(systemName: "rectangle.split.3x1")
+                                    .foregroundStyle(.secondary)
+                                Text(entry)
+                                    .font(.body.monospaced())
+                                Spacer()
+                                Button {
+                                    store.removeUngroupApp(entry)
+                                } label: {
+                                    Image(systemName: "minus.circle.fill")
+                                        .foregroundStyle(.red.opacity(0.85))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.vertical, 8)
+                            if index < store.ungroupApps.count - 1 {
+                                Divider().opacity(0.35)
+                            }
+                        }
+                    }
+                }
+                Divider().opacity(0.4)
+                HStack(spacing: 10) {
+                    TextField("com.apple.Safari", text: $ungroupDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit {
+                            store.addUngroupApp(ungroupDraft)
+                            ungroupDraft = ""
+                        }
+                    Button("Add") {
+                        store.addUngroupApp(ungroupDraft)
+                        ungroupDraft = ""
+                    }
+                    .disabled(ungroupDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
 
@@ -503,6 +578,32 @@ struct SettingsView: View {
                     Button("Add") { addBlacklist() }
                         .disabled(blacklistDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+
+                Divider().opacity(0.4)
+
+                Text("Add a running app")
+                    .font(.subheadline.weight(.medium))
+                if runningApps.isEmpty {
+                    Text("No regular apps are running.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(runningApps, id: \.bundleID) { app in
+                        HStack {
+                            Text(app.name)
+                            Spacer()
+                            Text(app.bundleID)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                            Button("Hide") { store.addBlacklist(app.bundleID) }
+                                .disabled(store.isBlacklisted(bundleID: app.bundleID))
+                        }
+                    }
+                }
+
+                Button("Restore default noisy apps") {
+                    store.restoreDefaultBlacklist()
+                }
             }
 
             settingsCard(
@@ -520,8 +621,8 @@ struct SettingsView: View {
                             HStack {
                                 Image(systemName: "macwindow")
                                     .foregroundStyle(.secondary)
-                                Text(entry)
-                                    .font(.body.monospaced())
+                                Text(store.hiddenWindowLabel(entry))
+                                    .font(.body)
                                     .lineLimit(1)
                                 Spacer()
                                 Button {
@@ -739,6 +840,13 @@ struct SettingsView: View {
         cmdTab = cmdTabReady()
         optionTab = carbonReady()
         loginOn = LaunchAtLogin.isEnabled
+        runningApps = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { app in
+                guard let bid = app.bundleIdentifier, bid != Bundle.main.bundleIdentifier else { return nil }
+                return (app.localizedName ?? bid, bid)
+            }
+            .sorted { $0.0.localizedCaseInsensitiveCompare($1.0) == .orderedAscending }
     }
 
     private var loginBinding: Binding<Bool> {
