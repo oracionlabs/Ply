@@ -53,7 +53,7 @@ fi
 # Landing page constants
 if [[ -f "$PLY_PAGE" ]]; then
   perl -i -pe "s/const version = \"[^\"]+\";/const version = \"$VERSION\";/" "$PLY_PAGE"
-  perl -i -pe "s/const sha256 = \"[^\"]+\";/const sha256 = \"$SHA\";/" "$PLY_PAGE"
+  perl -0777 -i -pe "s/const sha256\\s*=\\s*\"[^\"]+\";/const sha256 = \"$SHA\";/s" "$PLY_PAGE"
 fi
 
 # Homebrew cask
