@@ -46,6 +46,7 @@ struct SettingsView: View {
     var onFixCmdTab: () -> Void
     var onTest: () -> Void
     var onRestartHotkeys: () -> Void
+    var onShortcutRecording: (Bool) -> Void
 
     @State private var pane: SettingsPane = .general
     @State private var blacklistDraft = ""
@@ -54,6 +55,8 @@ struct SettingsView: View {
     @State private var scOn = false
     @State private var cmdTab = false
     @State private var optionTab = false
+    @State private var loginOn = false
+    @State private var recordingCount = 0
 
     var body: some View {
         NavigationSplitView {
@@ -211,18 +214,64 @@ struct SettingsView: View {
 
     private var generalPane: some View {
         VStack(alignment: .leading, spacing: 16) {
-            settingsCard(title: "Shortcuts", subtitle: "Hold the modifier, tap Tab to cycle, release to focus.") {
+            settingsCard(title: "Startup", subtitle: nil) {
+                Toggle(isOn: loginBinding) {
+                    settingLabel("Launch at login", "Open Ply in the menu bar after you sign in")
+                }
+            }
+
+            settingsCard(title: "Shortcuts", subtitle: "Hold the modifier, tap the key to cycle, release to focus. Click a chord to record a new one.") {
                 Toggle(isOn: $store.enableCmdTab) {
-                    settingLabel("⌘Tab takeover", "Replaces the system app switcher")
+                    settingLabel("\(store.takeoverChord.display) takeover", "Replaces the system app switcher when this chord uses ⌘Tab; otherwise Ply listens for this chord")
                 }
                 .onChange(of: store.enableCmdTab) { _, _ in onRestartHotkeys() }
 
                 Divider().opacity(0.4)
 
+                ShortcutRecorder(
+                    title: "Switcher",
+                    detail: "Needs Input Monitoring when it includes ⌘",
+                    chord: $store.takeoverChord,
+                    onRecording: setRecording
+                )
+                .onChange(of: store.takeoverChord) { _, _ in onRestartHotkeys() }
+
+                Divider().opacity(0.4)
+
                 Toggle(isOn: $store.enableOptionTab) {
-                    settingLabel("⌥Tab fallback", "Works even when Input Monitoring is off")
+                    settingLabel("\(store.fallbackChord.display) fallback", "Works even when Input Monitoring is off")
                 }
                 .onChange(of: store.enableOptionTab) { _, _ in onRestartHotkeys() }
+
+                Divider().opacity(0.4)
+
+                ShortcutRecorder(
+                    title: "Fallback",
+                    detail: "Carbon hotkey — no Input Monitoring required",
+                    chord: $store.fallbackChord,
+                    onRecording: setRecording
+                )
+                .onChange(of: store.fallbackChord) { _, _ in onRestartHotkeys() }
+
+                Divider().opacity(0.4)
+
+                KeyRecorder(
+                    title: "Next window in app",
+                    detail: "Same modifiers as the active switcher chord",
+                    keyCode: $store.withinAppKey,
+                    onRecording: setRecording
+                )
+                .onChange(of: store.withinAppKey) { _, _ in onRestartHotkeys() }
+
+                Divider().opacity(0.4)
+
+                HStack {
+                    Button("Reset shortcuts") {
+                        store.resetShortcuts()
+                        onRestartHotkeys()
+                    }
+                    Spacer()
+                }
 
                 Divider().opacity(0.4)
 
@@ -240,7 +289,7 @@ struct SettingsView: View {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
-                        Text("⌘Tab isn’t installed yet.")
+                        Text("\(store.takeoverChord.display) isn’t installed yet.")
                             .font(.subheadline)
                         Spacer()
                         Button("Fix ⌘Tab…") { onFixCmdTab() }
@@ -249,11 +298,11 @@ struct SettingsView: View {
             }
 
             settingsCard(title: "Tips", subtitle: nil) {
-                tipRow("Tab / ⇧Tab", "Cycle apps (or windows if ungrouped)")
-                tipRow("⌘`", "Next window inside the selected app")
+                tipRow("\(store.takeoverChord.display) / ⇧", "Cycle apps (or windows if ungrouped)")
+                tipRow("\(store.takeoverChord.display.dropLast(HotkeyChord.keyName(store.takeoverChord.keyCode).count))\(store.withinAppDisplay)", "Next window inside the selected app")
                 tipRow("Type while open", "Filter by app or title")
                 tipRow("Esc", "Cancel without switching")
-                tipRow("Release ⌘ / ⌥", "Focus the highlighted window")
+                tipRow("Release modifiers", "Focus the highlighted window")
             }
         }
     }
@@ -593,5 +642,27 @@ struct SettingsView: View {
         scOn = Permissions.screenCaptureAllowed
         cmdTab = cmdTabReady()
         optionTab = carbonReady()
+        loginOn = LaunchAtLogin.isEnabled
+    }
+
+    private var loginBinding: Binding<Bool> {
+        Binding(
+            get: { loginOn },
+            set: { wanted in
+                if wanted != LaunchAtLogin.isEnabled {
+                    LaunchAtLogin.toggle()
+                }
+                loginOn = LaunchAtLogin.isEnabled
+            }
+        )
+    }
+
+    private func setRecording(_ recording: Bool) {
+        if recording {
+            recordingCount += 1
+        } else {
+            recordingCount = max(0, recordingCount - 1)
+        }
+        onShortcutRecording(recordingCount > 0)
     }
 }

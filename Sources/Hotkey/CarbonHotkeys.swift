@@ -18,11 +18,18 @@ final class CarbonHotkeys {
     private var localMonitor: Any?
     private var globalMonitor: Any?
     private var sessionOpen = false
-    private var optionDown = false
+    private var holdDown = false
+    private var fallback = HotkeyChord.optionTab
+    private var withinAppKey: UInt16 = HotkeyChord.grave
 
     private let sig: OSType = 0x504C5954 // 'PLYT'
 
     var isRegistered: Bool { hotKeyAll != nil }
+
+    func apply(fallback: HotkeyChord, withinAppKey: UInt16) {
+        self.fallback = fallback
+        self.withinAppKey = withinAppKey
+    }
 
     func start() {
         guard handlerRef == nil else { return }
@@ -47,12 +54,13 @@ final class CarbonHotkeys {
             return
         }
 
-        hotKeyAll = register(id: 1, key: UInt32(kVK_Tab), mods: UInt32(optionKey))
-        hotKeyAllReverse = register(id: 2, key: UInt32(kVK_Tab), mods: UInt32(optionKey | shiftKey))
-        hotKeyFront = register(id: 3, key: UInt32(kVK_ANSI_Grave), mods: UInt32(optionKey))
+        hotKeyAll = register(id: 1, key: UInt32(fallback.keyCode), mods: fallback.carbonModifiers)
+        let reverse = fallback.withShiftToggled()
+        hotKeyAllReverse = register(id: 2, key: UInt32(reverse.keyCode), mods: reverse.carbonModifiers)
+        hotKeyFront = register(id: 3, key: UInt32(withinAppKey), mods: fallback.carbonModifiers)
 
         if isRegistered {
-            PlyLog.write("Carbon hotkeys registered (⌥Tab — release ⌥ to focus)")
+            PlyLog.write("Carbon hotkeys registered (\(fallback.display) — release modifiers to focus)")
         } else {
             PlyLog.write("Carbon hotkey registration failed")
         }
@@ -69,12 +77,12 @@ final class CarbonHotkeys {
         if let handlerRef { RemoveEventHandler(handlerRef) }
         handlerRef = nil
         sessionOpen = false
-        optionDown = false
+        holdDown = false
     }
 
     func noteSessionEnded() {
         sessionOpen = false
-        optionDown = false
+        holdDown = false
         endMonitors()
     }
 
@@ -109,7 +117,7 @@ final class CarbonHotkeys {
     }
 
     private func fire(id: UInt32) {
-        optionDown = true
+        holdDown = true
         if !sessionOpen {
             sessionOpen = true
             beginMonitors()
@@ -137,7 +145,8 @@ final class CarbonHotkeys {
             // Swallow Tab/Esc while switcher is up; let flagsChanged through.
             if event.type == .keyDown {
                 let code = event.keyCode
-                if code == 53 || code == 48 || code == 123 || code == 124 || code == 36 || code == 76 {
+                if code == 53 || code == self?.fallback.keyCode || code == self?.withinAppKey
+                    || code == 123 || code == 124 || code == 36 || code == 76 {
                     return nil
                 }
             }
@@ -155,34 +164,38 @@ final class CarbonHotkeys {
         guard sessionOpen else { return }
 
         if event.type == .flagsChanged {
-            let option = event.modifierFlags.contains(.option)
-            if optionDown && !option {
-                optionDown = false
+            let holding = fallback.holdSatisfied(event.modifierFlags)
+            if holdDown && !holding {
+                holdDown = false
                 sessionOpen = false
                 endMonitors()
                 onCommit?()
                 return
             }
-            optionDown = option
+            holdDown = holding
             return
         }
 
         if event.type == .keyDown {
             if event.keyCode == 53 { // escape
                 sessionOpen = false
-                optionDown = false
+                holdDown = false
                 endMonitors()
                 onCancel?()
                 return
             }
             if event.keyCode == 36 || event.keyCode == 76 { // enter still works
                 sessionOpen = false
-                optionDown = false
+                holdDown = false
                 endMonitors()
                 onCommit?()
                 return
             }
-            if event.keyCode == 48 { // tab
+            if event.keyCode == fallback.keyCode {
+                onCycle?(event.modifierFlags.contains(.shift) ? -1 : 1)
+                return
+            }
+            if event.keyCode == withinAppKey {
                 onCycle?(event.modifierFlags.contains(.shift) ? -1 : 1)
                 return
             }

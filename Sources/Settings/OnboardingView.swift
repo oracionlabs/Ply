@@ -25,7 +25,7 @@ struct OnboardingView: View {
                 }
             }
 
-            Text("Hold ⌘Tab to jump between windows — not just apps. Free forever, no account, no tracking.")
+            Text("Hold \(store.takeoverChord.display) to jump between windows — not just apps. Free forever, no account, no tracking.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -33,7 +33,7 @@ struct OnboardingView: View {
                 permissionRow(
                     "Input Monitoring",
                     ok: Permissions.listenEventAllowed,
-                    detail: "Required for ⌘Tab"
+                    detail: "Required for \(store.takeoverChord.display)"
                 ) {
                     Permissions.requestListenEvent()
                     Permissions.openListenEventSettings()

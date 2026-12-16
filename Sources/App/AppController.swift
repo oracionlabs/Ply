@@ -38,6 +38,7 @@ final class AppController {
             self?.carbon.noteSessionEnded()
         }
         carbon.onSearchChar = { [weak self] ch in self?.switcher.appendSearch(ch) }
+        carbon.apply(fallback: settings.fallbackChord, withinAppKey: settings.withinAppKey)
         if settings.enableOptionTab { carbon.start() }
 
         eventTap.onSessionStart = { [weak self] mode in
@@ -52,6 +53,7 @@ final class AppController {
             CodeIdentity.markBound()
             PlyLog.write("⌘Tab ready cdhash=\(CodeIdentity.cdHash.prefix(12))")
         }
+        eventTap.apply(takeover: settings.takeoverChord, withinAppKey: settings.withinAppKey)
         if settings.enableCmdTab { eventTap.start() }
 
         if wakeObserver == nil {
@@ -129,7 +131,15 @@ final class AppController {
             onOpenSCSettings: { Permissions.openScreenCaptureSettings() },
             onFixCmdTab: { FixCmdTab.run() },
             onTest: { [weak self] in self?.testSwitcher() },
-            onRestartHotkeys: { [weak self] in self?.restartHotkeys() }
+            onRestartHotkeys: { [weak self] in self?.restartHotkeys() },
+            onShortcutRecording: { [weak self] recording in
+                if recording {
+                    self?.carbon.stop()
+                    self?.eventTap.stop()
+                } else {
+                    self?.restartHotkeys()
+                }
+            }
         )
         let hosting = NSHostingController(rootView: root)
         let window = NSWindow(contentViewController: hosting)
@@ -170,6 +180,8 @@ final class AppController {
     private func restartHotkeys() {
         carbon.stop()
         eventTap.stop()
+        carbon.apply(fallback: settings.fallbackChord, withinAppKey: settings.withinAppKey)
+        eventTap.apply(takeover: settings.takeoverChord, withinAppKey: settings.withinAppKey)
         if settings.enableOptionTab { carbon.start() }
         if settings.enableCmdTab { eventTap.start() }
     }

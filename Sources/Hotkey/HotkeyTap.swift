@@ -16,16 +16,22 @@ final class HotkeyTap: @unchecked Sendable {
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
     private var tapThread: Thread?
-    private var commandDown = false
+    private var holdDown = false
     private var sessionActive = false
     private var retryTimer: Timer?
     private var installAttempts = 0
     private var didRequestListen = false
     private var started = false
 
-    private let keyTab: CGKeyCode = 48
+    private var takeover = HotkeyChord.cmdTab
+    private var withinAppKey: UInt16 = HotkeyChord.grave
+
     private let keyEscape: CGKeyCode = 53
-    private let keyGrave: CGKeyCode = 50
+
+    func apply(takeover: HotkeyChord, withinAppKey: UInt16) {
+        self.takeover = takeover
+        self.withinAppKey = withinAppKey
+    }
 
     var isInstalled: Bool {
         guard let tap else { return false }
@@ -154,21 +160,21 @@ final class HotkeyTap: @unchecked Sendable {
     }
 
     private func reset() {
-        commandDown = false
+        holdDown = false
         sessionActive = false
     }
 
     private func handle(event: CGEvent, type: CGEventType) -> Unmanaged<CGEvent>? {
         let flags = event.flags
-        let command = flags.contains(.maskCommand)
         let shift = flags.contains(.maskShift)
         let keycode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+        let holding = takeover.holdSatisfied(flags)
 
         if type == .flagsChanged {
-            if command && !commandDown {
-                commandDown = true
-            } else if !command && commandDown {
-                commandDown = false
+            if holding && !holdDown {
+                holdDown = true
+            } else if !holding && holdDown {
+                holdDown = false
                 if sessionActive {
                     sessionActive = false
                     let commit = onCommit
@@ -178,7 +184,7 @@ final class HotkeyTap: @unchecked Sendable {
             return Unmanaged.passUnretained(event)
         }
 
-        guard commandDown || command || sessionActive else {
+        guard holdDown || holding || sessionActive else {
             return Unmanaged.passUnretained(event)
         }
 
@@ -190,12 +196,12 @@ final class HotkeyTap: @unchecked Sendable {
                 return nil
             }
 
-            if keycode == keyTab {
-                // Swallow so macOS Command-Tab never appears.
+            if takeover.matches(event) {
+                // Swallow so a ⌘Tab takeover never shows the macOS strip.
                 if !sessionActive {
                     sessionActive = true
-                    commandDown = true
-                    PlyLog.write("⌘Tab session start")
+                    holdDown = true
+                    PlyLog.write("\(takeover.display) session start")
                     let start = onSessionStart
                     DispatchQueue.main.async { start?(.all) }
                 }
@@ -205,12 +211,12 @@ final class HotkeyTap: @unchecked Sendable {
                 return nil
             }
 
-            if keycode == keyGrave {
+            if UInt16(keycode) == withinAppKey, holding || holdDown {
                 let delta = shift ? -1 : 1
                 if !sessionActive {
                     sessionActive = true
-                    commandDown = true
-                    PlyLog.write("⌘` session start")
+                    holdDown = true
+                    PlyLog.write("\(takeover.display)+\(HotkeyChord.keyName(withinAppKey)) session start")
                     let start = onSessionStart
                     DispatchQueue.main.async { start?(.frontApp) }
                     let cycle = onCycle
@@ -229,7 +235,7 @@ final class HotkeyTap: @unchecked Sendable {
             }
         }
 
-        if type == .keyUp, sessionActive, keycode == keyTab || keycode == keyGrave {
+        if type == .keyUp, sessionActive, UInt16(keycode) == takeover.keyCode || UInt16(keycode) == withinAppKey {
             return nil
         }
 

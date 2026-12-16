@@ -24,6 +24,9 @@ final class SettingsStore: ObservableObject {
         static let onboardingDone = "onboardingDone"
         static let sizeByDisplay = "sizeByDisplay"
         static let groupByApp = "groupByApp"
+        static let takeoverChord = "takeoverChord"
+        static let fallbackChord = "fallbackChord"
+        static let withinAppKey = "withinAppKey"
     }
 
     @Published var includeMinimized: Bool { didSet { save(includeMinimized, Keys.includeMinimized) } }
@@ -56,6 +59,15 @@ final class SettingsStore: ObservableObject {
     }
     @Published var onboardingDone: Bool { didSet { save(onboardingDone, Keys.onboardingDone) } }
     @Published var groupByApp: Bool { didSet { save(groupByApp, Keys.groupByApp) } }
+    @Published var takeoverChord: HotkeyChord {
+        didSet { saveChord(takeoverChord, Keys.takeoverChord) }
+    }
+    @Published var fallbackChord: HotkeyChord {
+        didSet { saveChord(fallbackChord, Keys.fallbackChord) }
+    }
+    @Published var withinAppKey: UInt16 {
+        didSet { UserDefaults.standard.set(Int(withinAppKey), forKey: Keys.withinAppKey) }
+    }
 
     init() {
         let d = UserDefaults.standard
@@ -74,6 +86,13 @@ final class SettingsStore: ObservableObject {
         midClickClose = d.object(forKey: Keys.midClickClose) as? Bool ?? true
         scrollToCycle = d.object(forKey: Keys.scrollToCycle) as? Bool ?? true
         groupByApp = d.object(forKey: Keys.groupByApp) as? Bool ?? true
+        takeoverChord = Self.loadChord(Keys.takeoverChord) ?? .cmdTab
+        fallbackChord = Self.loadChord(Keys.fallbackChord) ?? .optionTab
+        if d.object(forKey: Keys.withinAppKey) != nil {
+            withinAppKey = UInt16(d.integer(forKey: Keys.withinAppKey))
+        } else {
+            withinAppKey = HotkeyChord.grave
+        }
         // Prefer native strip+preview; migrate blank/unknown values.
         if let raw = d.string(forKey: Keys.style), let parsed = SwitcherStyle(rawValue: raw) {
             style = parsed
@@ -111,6 +130,27 @@ final class SettingsStore: ObservableObject {
 
     func removeBlacklist(_ entry: String) {
         blacklist.removeAll { $0 == entry }
+    }
+
+    func resetShortcuts() {
+        takeoverChord = .cmdTab
+        fallbackChord = .optionTab
+        withinAppKey = HotkeyChord.grave
+    }
+
+    var withinAppDisplay: String {
+        HotkeyChord.keyName(withinAppKey)
+    }
+
+    private func saveChord(_ chord: HotkeyChord, _ key: String) {
+        if let data = try? JSONEncoder().encode(chord) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    private static func loadChord(_ key: String) -> HotkeyChord? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(HotkeyChord.self, from: data)
     }
 
     private func save(_ value: Bool, _ key: String) {

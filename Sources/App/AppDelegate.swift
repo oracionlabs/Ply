@@ -99,13 +99,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         brand.isEnabled = false
         menu.addItem(brand)
 
+        let takeover = controller.settings.takeoverChord.display
+        let fallback = controller.settings.fallbackChord.display
         if controller.cmdTabReady {
-            menu.addItem(NSMenuItem(title: "Ready · ⌘Tab replaces macOS switcher", action: nil, keyEquivalent: ""))
+            menu.addItem(NSMenuItem(title: "Ready · \(takeover) switcher", action: nil, keyEquivalent: ""))
         } else {
-            let fix = NSMenuItem(title: "Fix ⌘Tab (Input Monitoring)…", action: #selector(fixCmdTab), keyEquivalent: "")
+            let fix = NSMenuItem(title: "Fix \(takeover) (Input Monitoring)…", action: #selector(fixCmdTab), keyEquivalent: "")
             fix.target = self
             menu.addItem(fix)
-            menu.addItem(NSMenuItem(title: "⌥Tab still works as fallback", action: nil, keyEquivalent: ""))
+            menu.addItem(NSMenuItem(title: "\(fallback) still works as fallback", action: nil, keyEquivalent: ""))
         }
 
         menu.addItem(.separator())

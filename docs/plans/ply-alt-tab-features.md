@@ -2,7 +2,7 @@
 
 Clean-room OracionLabs window switcher. Gesture/UX inspiration only — not a fork of AltTab (GPL-3.0).
 
-## Status — v1.1.3 (public free)
+## Status — v1.1.4 (public free)
 
 | Feature | Status |
 | --- | --- |
@@ -16,6 +16,8 @@ Clean-room OracionLabs window switcher. Gesture/UX inspiration only — not a fo
 | Faint hover border on unselected tiles | Done |
 | ⌘Tab tap watchdog + rebind after update | Done |
 | Settings UI (sidebar) | Done |
+| Launch at login in Settings | Done |
+| Rebind switcher / fallback / in-app key | Done |
 | Marketing page oracionlabs.com/ply | Done |
 | Free zip + GitHub Releases | Done |
 | Homebrew cask (`oracionlabs/ply`) | Done |
