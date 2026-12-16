@@ -17,6 +17,12 @@ enum WindowProbe {
                 "probe-windows window id=\(window.windowID) app=\(window.appName) space=\(window.onOtherSpace) full=\(window.fullscreen) screen=\(window.screenName ?? "-") “\(window.title)”"
             )
         }
+        for window in windows where BrowserProfile.isSafari(bundleID: window.bundleID) {
+            let names = SafariProfiles.profileNames(pid: window.pid).joined(separator: ",")
+            PlyLog.write(
+                "probe-safari id=\(window.windowID) profile=\(window.profileName ?? "-") app=\(window.appName) names=\(names) min=\(window.minimized) space=\(window.onOtherSpace) “\(window.title)”"
+            )
+        }
         for window in windows where BrowserProfile.isChromium(bundleID: window.bundleID) || window.appName.localizedCaseInsensitiveContains("Chrome") {
             var axID: CGWindowID = 0
             let ax = WindowCensus.resolveAXWindow(for: window)

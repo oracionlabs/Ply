@@ -4,6 +4,34 @@ import Darwin
 
 /// Moves the current Space to the one that owns `windowID` before raise/focus.
 enum SpaceSwitcher {
+    struct Snapshot {
+        var spaces: [(display: String, space: UInt64)]
+    }
+
+    static func snapshot() -> Snapshot {
+        var spaces: [(String, UInt64)] = []
+        for display in managedDisplays() {
+            guard let ident = display["Display Identifier"] as? String,
+                  let current = display["Current Space"] as? [String: Any],
+                  let id = uint64(current["ManagedSpaceID"] ?? current["id64"])
+            else { continue }
+            spaces.append((ident, id))
+        }
+        return Snapshot(spaces: spaces)
+    }
+
+    static func restore(_ snapshot: Snapshot) {
+        for item in snapshot.spaces {
+            setCurrentSpace(display: item.display, space: item.space)
+        }
+    }
+
+    static func isOnCurrentSpace(_ windowID: CGWindowID) -> Bool {
+        guard windowID != 0, windowID < 0x8000_0000 else { return true }
+        guard let space = spaceID(for: windowID) else { return true }
+        return currentSpaceIDs().contains(space)
+    }
+
     static func moveToSpace(of window: WindowModel) {
         guard window.windowID != 0, window.windowID < 0x8000_0000 else { return }
         guard let space = spaceID(for: window.windowID) else {

@@ -41,6 +41,9 @@ enum Activator {
     static func peek(_ window: WindowModel) {
         guard Permissions.accessibilityTrusted else { return }
         if window.minimized { return }
+        if window.onOtherSpace || window.fullscreen || !SpaceSwitcher.isOnCurrentSpace(window.windowID) {
+            SpaceSwitcher.moveToSpace(of: window)
+        }
         raise(window)
     }
 

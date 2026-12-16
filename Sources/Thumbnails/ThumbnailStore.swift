@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import Darwin
 import ScreenCaptureKit
 
 final class ThumbnailStore {
@@ -18,6 +19,7 @@ final class ThumbnailStore {
     private var generation = 0
     private var capturedAt: [CGWindowID: Date] = [:]
     private let staleAfter: TimeInterval = 2.0
+    var quality: ThumbnailQuality = .medium
 
     func icon(for window: WindowModel) -> NSImage {
         icon(pid: window.pid, bundleID: window.bundleID)
@@ -36,7 +38,7 @@ final class ThumbnailStore {
     var hasAnyThumbnail: Bool { !cache.isEmpty }
 
     func prefetch(windows: [WindowModel], prioritize: CGWindowID?) {
-        var ordered = windows.filter { !$0.minimized && $0.windowID < 0x8000_0000 }
+        var ordered = windows.filter { $0.windowID != 0 && $0.windowID < 0x8000_0000 }
         if let prioritize, let idx = ordered.firstIndex(where: { $0.windowID == prioritize }) {
             let first = ordered.remove(at: idx)
             ordered.insert(first, at: 0)
@@ -140,7 +142,7 @@ final class ThumbnailStore {
     private func captureOnce(windowID: CGWindowID, pointSize: CGSize, forceRefresh: Bool) async throws -> NSImage? {
         let content = try await freshShareableContent(force: forceRefresh)
         guard let scWindow = content.windows.first(where: { $0.windowID == windowID }) else {
-            return nil
+            return Self.legacyCapture(windowID: windowID, pointSize: pointSize)
         }
 
         let filter = SCContentFilter(desktopIndependentWindow: scWindow)
@@ -153,8 +155,7 @@ final class ThumbnailStore {
 
         let srcPxW = srcW * scale
         let srcPxH = srcH * scale
-        // Smaller budget = faster captures while cycling.
-        let maxPx: CGFloat = 960
+        let maxPx = quality.maxPixels
         let fit = min(1, maxPx / max(srcPxW, srcPxH))
         let outW = max(2, Int((srcPxW * fit).rounded()))
         let outH = max(2, Int((srcPxH * fit).rounded()))
@@ -168,10 +169,18 @@ final class ThumbnailStore {
             config.shouldBeOpaque = true
         }
 
-        let cgImage = try await SCScreenshotManager.captureImage(
-            contentFilter: filter,
-            configuration: config
-        )
+        let cgImage: CGImage
+        do {
+            cgImage = try await SCScreenshotManager.captureImage(
+                contentFilter: filter,
+                configuration: config
+            )
+        } catch {
+            if let fallback = Self.legacyCapture(windowID: windowID, pointSize: pointSize) {
+                return fallback
+            }
+            throw error
+        }
 
         let cropped = Self.maybeCropPadding(cgImage) ?? cgImage
         let displaySize = NSSize(
@@ -180,6 +189,33 @@ final class ThumbnailStore {
         )
         return NSImage(cgImage: cropped, size: displaySize)
     }
+
+    /// Off-Space and some minimized windows miss SCK; CG still often has a last frame.
+    private static func legacyCapture(windowID: CGWindowID, pointSize: CGSize) -> NSImage? {
+        guard let create = legacyCreateImage else { return nil }
+        let options = CGWindowImageOption.boundsIgnoreFraming.rawValue | CGWindowImageOption.bestResolution.rawValue
+        guard let unmanaged = create(
+            CGRect.null,
+            CGWindowListOption.optionIncludingWindow.rawValue,
+            windowID,
+            options
+        ) else { return nil }
+        let image = unmanaged.takeRetainedValue()
+        guard image.width > 8, image.height > 8 else { return nil }
+        let scale = backingScale(for: CGRect(origin: .zero, size: pointSize))
+        let displaySize = NSSize(
+            width: CGFloat(image.width) / scale,
+            height: CGFloat(image.height) / scale
+        )
+        return NSImage(cgImage: image, size: displaySize)
+    }
+
+    private static let legacyCreateImage: (@convention(c) (CGRect, UInt32, CGWindowID, UInt32) -> Unmanaged<CGImage>?)? = {
+        guard let handle = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY),
+              let symbol = dlsym(handle, "CGWindowListCreateImage")
+        else { return nil }
+        return unsafeBitCast(symbol, to: (@convention(c) (CGRect, UInt32, CGWindowID, UInt32) -> Unmanaged<CGImage>?).self)
+    }()
 
     private func withTimeout<T: Sendable>(
         seconds: Double,

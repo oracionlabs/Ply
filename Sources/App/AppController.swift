@@ -55,6 +55,16 @@ final class AppController {
             let bid = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
             return self?.settings.isCmdTabExcepted(bundleID: bid) == true
         }
+        eventTap.shouldPassTyping = { [weak self] in self?.switcher.shouldPassTyping == true }
+        eventTap.searchIsEmpty = { [weak self] in self?.switcher.searchIsEmpty ?? true }
+        eventTap.imeIsComposing = { [weak self] in
+            (self?.switcher.imeIsComposing == true) || SwitcherPanel.usesCompositionInput()
+        }
+        carbon.shouldPassTyping = { [weak self] in self?.switcher.shouldPassTyping == true }
+        carbon.searchIsEmpty = { [weak self] in self?.switcher.searchIsEmpty ?? true }
+        carbon.imeIsComposing = { [weak self] in
+            (self?.switcher.imeIsComposing == true) || SwitcherPanel.usesCompositionInput()
+        }
         eventTap.onInstalled = {
             CodeIdentity.markBound()
             PlyLog.write("⌘Tab ready cdhash=\(CodeIdentity.cdHash.prefix(12))")

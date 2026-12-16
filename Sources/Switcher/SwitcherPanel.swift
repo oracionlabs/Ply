@@ -1,4 +1,10 @@
 import AppKit
+import Carbon
+
+final class SwitcherHUDPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
 
 final class SwitcherPanel: NSObject, NSTextFieldDelegate {
     var onSelectIndex: ((Int) -> Void)?
@@ -13,8 +19,9 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
     var onSearchEdit: ((String) -> Void)?
     var hoverSelects: (() -> Bool)?
 
-    private let panel: NSPanel
+    private let panel: SwitcherHUDPanel
     private let chrome = NSVisualEffectView(frame: .zero)
+    private let contrastFill = NSView(frame: .zero)
     private let rootStack = NSStackView()
     private let searchField = NSTextField(string: "")
     private let hintLabel = NSTextField(labelWithString: "W close  Q quit  M min  H hide  F full  X hide from Ply  ← → jump")
@@ -35,7 +42,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
     var isVisible: Bool { panel.isVisible }
 
     override init() {
-        panel = NSPanel(
+        panel = SwitcherHUDPanel(
             contentRect: NSRect(x: 0, y: 0, width: 960, height: 420),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -50,7 +57,9 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = true
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.setAccessibilityRole(.group)
+        panel.setAccessibilityLabel("Ply window switcher")
 
         chrome.material = .hudWindow
         chrome.blendingMode = .behindWindow
@@ -58,22 +67,30 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         chrome.wantsLayer = true
         chrome.layer?.cornerRadius = 18
         chrome.autoresizingMask = [.width, .height]
+        contrastFill.wantsLayer = true
+        contrastFill.autoresizingMask = [.width, .height]
         panel.contentView = chrome
+        contrastFill.frame = chrome.bounds
+        chrome.addSubview(contrastFill, positioned: .below, relativeTo: nil)
 
         searchField.placeholderString = "Search windows…"
         searchField.font = .systemFont(ofSize: 15, weight: .medium)
         searchField.isBordered = true
         searchField.isBezeled = true
         searchField.bezelStyle = .roundedBezel
-        searchField.focusRingType = .none
+        searchField.focusRingType = .default
         searchField.delegate = self
         searchField.isHidden = false
         searchField.isEditable = true
         searchField.isSelectable = true
+        searchField.setAccessibilityRole(.textField)
+        searchField.setAccessibilityLabel("Search windows")
+        searchField.setAccessibilityHelp("Type to filter. Input methods can compose here.")
 
-        hintLabel.font = .systemFont(ofSize: 11, weight: .medium)
-        hintLabel.textColor = .tertiaryLabelColor
+        hintLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        hintLabel.textColor = .secondaryLabelColor
         hintLabel.alignment = .center
+        hintLabel.setAccessibilityLabel("Switcher shortcuts")
 
         emptyLabel.font = .systemFont(ofSize: 13, weight: .medium)
         emptyLabel.textColor = .secondaryLabelColor
@@ -117,6 +134,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         brandMark.textColor = .tertiaryLabelColor
         brandMark.alignment = .center
         brandMark.isSelectable = false
+        brandMark.setAccessibilityLabel("\(Brand.name) from \(Brand.company)")
 
         rootStack.orientation = .vertical
         rootStack.alignment = .centerX
@@ -157,8 +175,10 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         self.settings = settings
         rebuild(entries: entries, selection: selection, store: store, settings: settings, searchText: searchText)
         positionOnPointerScreen()
+        applyContrast()
         panel.orderFrontRegardless()
         panel.makeKey()
+        panel.makeFirstResponder(searchField)
     }
 
     func update(
@@ -183,12 +203,50 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
 
     func keepAbove() { panel.orderFrontRegardless() }
 
+    var frame: NSRect { panel.frame }
+
+    var searchText: String { searchField.stringValue }
+
+    func imeIsComposing() -> Bool {
+        if let editor = searchField.currentEditor() as? NSTextView, editor.hasMarkedText() {
+            return true
+        }
+        return false
+    }
+
+    static func usesCompositionInput() -> Bool {
+        if imeIsComposingSource() { return true }
+        return false
+    }
+
+    private static func imeIsComposingSource() -> Bool {
+        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return false }
+        let ptr = TISGetInputSourceProperty(source, kTISPropertyInputSourceType)
+        let type = ptr.map { Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String } ?? ""
+        if type == (kTISTypeKeyboardInputMode as String) { return true }
+        let idPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceID)
+        let ident = idPtr.map { Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String } ?? ""
+        let lower = ident.lowercased()
+        return lower.contains("kotoeri")
+            || lower.contains("japanese")
+            || lower.contains("pinyin")
+            || lower.contains("zhuyin")
+            || lower.contains("hangul")
+            || lower.contains("korean")
+            || lower.contains("ime")
+    }
+
     func hide() {
         panel.orderOut(nil)
         clearTiles()
         searchField.stringValue = ""
         searchField.isHidden = false
         heroStack.isHidden = true
+    }
+
+    func setHint(_ text: String) {
+        hintLabel.stringValue = text
+        hintLabel.setAccessibilityLabel(text)
     }
 
     func controlTextDidChange(_ obj: Notification) {
@@ -219,8 +277,11 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         clearTiles()
         lastEntryCount = entries.count
         lastStyle = settings.style
-        searchField.stringValue = searchText
+        if searchField.stringValue != searchText, !imeIsComposing() {
+            searchField.stringValue = searchText
+        }
         searchField.isHidden = false
+        applyContrast()
         emptyLabel.isHidden = !entries.isEmpty
         grid.isHidden = entries.isEmpty
 
@@ -454,6 +515,19 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         }
     }
 
+    private func applyContrast() {
+        let light = panel.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
+        chrome.material = light ? .menu : .hudWindow
+        let fill = light
+            ? NSColor.windowBackgroundColor.withAlphaComponent(0.92)
+            : NSColor.black.withAlphaComponent(0.55)
+        contrastFill.layer?.backgroundColor = fill.cgColor
+        contrastFill.layer?.cornerRadius = 18
+        hintLabel.textColor = light ? NSColor.labelColor.withAlphaComponent(0.72) : .secondaryLabelColor
+        emptyLabel.textColor = light ? .labelColor : .secondaryLabelColor
+        searchField.textColor = .labelColor
+    }
+
     private func positionOnPointerScreen() {
         let screen = Self.activeScreen()
         let visible = screen.visibleFrame
@@ -574,6 +648,8 @@ final class AppChipView: NSView {
         wantsLayer = true
         layer?.cornerRadius = 12
         layer?.borderWidth = 2
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
 
         iconView.imageScaling = .scaleProportionallyUpOrDown
         titleLabel.font = .systemFont(ofSize: 11, weight: .medium)
@@ -632,6 +708,9 @@ final class AppChipView: NSView {
         self.selected = selected
         iconView.image = icon
         titleLabel.stringValue = title
+        let extra = count > 1 ? ", \(count) windows" : ""
+        setAccessibilityLabel("\(title)\(extra)")
+        setAccessibilitySelected(selected)
         if count > 1 {
             countBadge.stringValue = " \(count) "
             countBadge.isHidden = false
@@ -693,6 +772,8 @@ final class WindowPillView: NSView {
         wantsLayer = true
         layer?.cornerRadius = 8
         layer?.borderWidth = 1
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
         label.font = .systemFont(ofSize: 11, weight: .medium)
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -712,6 +793,8 @@ final class WindowPillView: NSView {
     func configure(title: String, selected: Bool) {
         self.selected = selected
         label.stringValue = title
+        setAccessibilityLabel(title)
+        setAccessibilitySelected(selected)
         applyChrome()
     }
 
@@ -783,6 +866,8 @@ final class TileView: NSView {
         wantsLayer = true
         layer?.cornerRadius = style == .list ? 8 : 12
         layer?.borderWidth = style == .list ? 2 : 3
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
 
         preview.imageScaling = .scaleProportionallyUpOrDown
         preview.wantsLayer = true
@@ -921,17 +1006,17 @@ final class TileView: NSView {
                 preview.alphaValue = 1
                 placeholder.isHidden = true
                 hintLabel.isHidden = true
-            } else if window.minimized || window.hidden || window.onOtherSpace {
-                preview.image = icon
-                preview.alphaValue = 1
-                placeholder.isHidden = true
-                hintLabel.isHidden = true
             } else if pending {
                 preview.image = icon
                 preview.alphaValue = 0.4
                 placeholder.isHidden = true
                 hintLabel.stringValue = "Loading…"
                 hintLabel.isHidden = false
+            } else if window.minimized || window.hidden || window.onOtherSpace {
+                preview.image = icon
+                preview.alphaValue = 1
+                placeholder.isHidden = true
+                hintLabel.isHidden = true
             } else {
                 preview.image = icon
                 preview.alphaValue = 1
@@ -948,6 +1033,11 @@ final class TileView: NSView {
         }
 
         self.selected = selected
+        var spoken = titleLabel.stringValue
+        if let badge = window.badgeText { spoken += ", \(badge)" }
+        spoken += ", \(window.appName)"
+        setAccessibilityLabel(spoken)
+        setAccessibilitySelected(selected)
         applyChrome()
     }
 

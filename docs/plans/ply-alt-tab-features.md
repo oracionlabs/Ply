@@ -2,7 +2,7 @@
 
 Clean-room OracionLabs window switcher. Gesture/UX inspiration only — not a fork of AltTab (GPL-3.0).
 
-## Status — v1.1.8 (public free)
+## Status — v1.1.9 (public free)
 
 | Feature | Status |
 | --- | --- |
@@ -46,6 +46,15 @@ Clean-room OracionLabs window switcher. Gesture/UX inspiration only — not a fo
 | Arrow / Home / End jump | Done |
 | Shortcut hints on panel | Done |
 | Safari / Firefox profile labels | Done |
+| Live preview switches Space | Done |
+| Other-Space / minimized / Stage Manager previews | Done |
+| IME search field | Done |
+| `[` / `]` Space and display filters | Done |
+| Click outside to cancel | Done |
+| VoiceOver labels | Done |
+| Settings reset + thumbnail quality | Done |
+| Keep last search | Done |
+| Stronger light-mode HUD | Done |
 | Sparkle + Apple notarization | Skipped — Homebrew updates instead |
 | Full i18n | Deferred |
 

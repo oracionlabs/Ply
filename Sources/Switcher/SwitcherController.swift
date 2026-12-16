@@ -6,6 +6,7 @@ final class SwitcherController {
 
     private let panel = SwitcherPanel()
     private let thumbnails = ThumbnailStore()
+    private var censusWindows: [WindowModel] = []
     private var allWindows: [WindowModel] = []
     private var entries: [SwitcherEntry] = []
     private var selection = 0
@@ -17,6 +18,16 @@ final class SwitcherController {
     private var thumbnailRefreshPending = false
     private var pendingShow = false
     private var showWork: DispatchWorkItem?
+    private var spaceSnapshot: SpaceSwitcher.Snapshot?
+    private var clickMonitor: Any?
+    private var sessionCurrentSpaceOnly = false
+    private var sessionCurrentDisplayOnly = false
+    private static var lastSearch = ""
+    private static var lastSearchAt: Date?
+
+    var searchIsEmpty: Bool { searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var imeIsComposing: Bool { panel.imeIsComposing() }
+    var shouldPassTyping: Bool { panel.isVisible }
 
     init() {
         panel.onSelectIndex = { [weak self] index in self?.select(index, fromHover: true) }
@@ -79,13 +90,28 @@ final class SwitcherController {
 
     func begin(windows: [WindowModel], settings: SettingsStore) {
         self.settings = settings
-        self.allWindows = windows
-        self.searchText = ""
-        rebuildEntries(from: windows)
+        thumbnails.quality = settings.thumbnailQuality
+        self.censusWindows = windows
+        self.sessionCurrentSpaceOnly = settings.currentSpaceOnly
+        self.sessionCurrentDisplayOnly = settings.currentDisplayOnly || settings.defaultFilter == .currentDisplay
+        applySessionFilters()
+        if settings.keepLastSearch,
+           let lastSearchAt = Self.lastSearchAt,
+           Date().timeIntervalSince(lastSearchAt) < 12,
+           !Self.lastSearch.isEmpty {
+            self.searchText = Self.lastSearch
+        } else {
+            self.searchText = ""
+        }
+        let filtered = searchText.isEmpty ? allWindows : allWindows.filter { Self.matches($0, query: searchText) }
+        rebuildEntries(from: filtered)
         selection = entries.count > 1 ? 1 : 0
+        if !searchText.isEmpty { selection = 0 }
         readyForCycle = false
         originalFrontApp = NSWorkspace.shared.frontmostApplication
+        spaceSnapshot = SpaceSwitcher.snapshot()
         pendingShow = true
+        installClickMonitor()
         prefetchSelection()
         let delay = settings.holdDelay ? max(settings.holdDelayMs, 0) : 0
         if delay > 0 {
@@ -112,6 +138,7 @@ final class SwitcherController {
             searchText: searchText
         )
         peekSelected()
+        panel.setHint(currentHint())
     }
 
     /// Tab — move between apps / entries.
@@ -185,6 +212,18 @@ final class SwitcherController {
         case 121: // page down
             cycle(by: max(entries.count / 3, 1))
             return
+        case 33: // [
+            sessionCurrentSpaceOnly.toggle()
+            applySessionFilters()
+            applySearch(searchText)
+            panel.setHint(currentHint())
+            return
+        case 30: // ]
+            sessionCurrentDisplayOnly.toggle()
+            applySessionFilters()
+            applySearch(searchText)
+            panel.setHint(currentHint())
+            return
         default:
             break
         }
@@ -204,7 +243,8 @@ final class SwitcherController {
             guard entries.indices.contains(selection) else { return }
             let pid = entries[selection].focused.pid
             Activator.quitApp(entries[selection].focused)
-            allWindows.removeAll { $0.pid == pid }
+            censusWindows.removeAll { $0.pid == pid }
+            applySessionFilters()
             applySearch(searchText)
             if entries.isEmpty { cancel() }
         case 46: // M
@@ -215,7 +255,8 @@ final class SwitcherController {
             guard entries.indices.contains(selection) else { return }
             let pid = entries[selection].focused.pid
             Activator.hideApp(entries[selection].focused)
-            allWindows.removeAll { $0.pid == pid }
+            censusWindows.removeAll { $0.pid == pid }
+            applySessionFilters()
             applySearch(searchText)
             if entries.isEmpty { cancel() }
         case 3: // F
@@ -257,6 +298,7 @@ final class SwitcherController {
         let target = entries[selection].focused
         PlyLog.write("commit \(target.appName)")
         WindowHistory.shared.record(target)
+        rememberSearch()
         thumbnails.cancelAll()
         panel.hide()
         resetState()
@@ -301,6 +343,7 @@ final class SwitcherController {
         prefetchSelection()
         peekSelected()
         onSearchChanged?(searchText)
+        rememberSearch()
     }
 
     private func hideSelectedFromSwitcher() {
@@ -308,7 +351,8 @@ final class SwitcherController {
         let window = entries[selection].focused
         settings.hideWindow(window)
         PlyLog.write("hid from switcher \(window.appName) “\(window.title)”")
-        allWindows.removeAll { $0.hideKey == window.hideKey || $0.windowID == window.windowID }
+        censusWindows.removeAll { $0.hideKey == window.hideKey || $0.windowID == window.windowID }
+        applySessionFilters()
         applySearch(searchText)
         if entries.isEmpty { cancel() }
     }
@@ -317,11 +361,12 @@ final class SwitcherController {
         guard entries.indices.contains(index) else { return }
         let focusedID = entries[index].focused.windowID
         let removedIDs = Set(entries[index].windows.map(\.windowID))
-        allWindows.removeAll { removedIDs.contains($0.windowID) }
+        censusWindows.removeAll { removedIDs.contains($0.windowID) }
         // If multi-window app, drop only the focused window and rebuild.
         if entries[index].windows.count > 1 {
-            allWindows.removeAll { $0.windowID == focusedID }
+            censusWindows.removeAll { $0.windowID == focusedID }
         }
+        applySessionFilters()
         let filtered: [WindowModel]
         if searchText.isEmpty {
             filtered = allWindows
@@ -453,12 +498,15 @@ final class SwitcherController {
         showWork?.cancel()
         showWork = nil
         pendingShow = false
+        censusWindows = []
         allWindows = []
         entries = []
         selection = 0
         readyForCycle = false
         searchText = ""
         originalFrontApp = nil
+        spaceSnapshot = nil
+        removeClickMonitor()
     }
 
     private func tearDown(restoreFront: Bool) {
@@ -468,10 +516,67 @@ final class SwitcherController {
         thumbnails.cancelAll()
         panel.hide()
         let restore = originalFrontApp
+        let snapshot = spaceSnapshot
+        rememberSearch()
         resetState()
         onSessionEnded?()
-        if restoreFront, let restore, !restore.isTerminated {
-            DispatchQueue.main.async { _ = restore.activate() }
+        if restoreFront {
+            if let snapshot {
+                SpaceSwitcher.restore(snapshot)
+            }
+            if let restore, !restore.isTerminated {
+                DispatchQueue.main.async { _ = restore.activate() }
+            }
         }
+    }
+
+    private func applySessionFilters() {
+        var windows = censusWindows
+        if sessionCurrentSpaceOnly {
+            windows = windows.filter { !$0.onOtherSpace && SpaceSwitcher.isOnCurrentSpace($0.windowID) }
+        }
+        if sessionCurrentDisplayOnly {
+            let screen = SwitcherPanel.activeScreen()
+            windows = windows.filter { window in
+                if window.frame.isEmpty { return true }
+                if !NSScreen.screens.contains(where: { $0.frame.intersects(window.frame) }) { return true }
+                return screen.frame.contains(CGPoint(x: window.frame.midX, y: window.frame.midY))
+                    || screen.frame.intersects(window.frame)
+            }
+        }
+        allWindows = windows
+    }
+
+    private func currentHint() -> String {
+        var parts = ["W close  Q quit  M min  H hide  F full  X hide from Ply  ← → jump"]
+        parts.append(sessionCurrentSpaceOnly ? "[ all Spaces" : "[ this Space")
+        parts.append(sessionCurrentDisplayOnly ? "] all displays" : "] this display")
+        parts.append("click outside cancels")
+        return parts.joined(separator: "  ·  ")
+    }
+
+    private func rememberSearch() {
+        Self.lastSearch = searchText
+        Self.lastSearchAt = Date()
+    }
+
+    private func installClickMonitor() {
+        removeClickMonitor()
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self, self.panel.isVisible else { return }
+            let point = NSEvent.mouseLocation
+            if !self.panel.frame.contains(point) {
+                PlyLog.write("click outside — cancel switcher")
+                self.cancel()
+            }
+            _ = event
+        }
+    }
+
+    private func removeClickMonitor() {
+        if let clickMonitor {
+            NSEvent.removeMonitor(clickMonitor)
+        }
+        clickMonitor = nil
     }
 }

@@ -15,6 +15,10 @@ final class HotkeyTap: @unchecked Sendable {
     /// Return true when the key was handled as an action / jump.
     var onSessionKey: ((UInt16, Bool) -> Void)?
     var shouldPassThroughTakeover: (() -> Bool)?
+    /// When true, letter keys go to the search field so IME can compose.
+    var shouldPassTyping: (() -> Bool)?
+    var searchIsEmpty: (() -> Bool)?
+    var imeIsComposing: (() -> Bool)?
 
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
@@ -235,6 +239,9 @@ final class HotkeyTap: @unchecked Sendable {
             }
 
             if sessionActive, flags.contains(.maskCommand), keycode == 9 {
+                if shouldPassTyping?() == true {
+                    return Unmanaged.passUnretained(event)
+                }
                 let paste = NSPasteboard.general.string(forType: .string) ?? ""
                 let search = onSearchChar
                 DispatchQueue.main.async { search?(paste) }
@@ -247,10 +254,22 @@ final class HotkeyTap: @unchecked Sendable {
                 return nil
             }
 
-            if sessionActive, !shift, Self.isSessionAction(keycode) {
+            if sessionActive, Self.isFilterKey(keycode) {
+                let action = onSessionKey
+                DispatchQueue.main.async { action?(UInt16(keycode), shift) }
+                return nil
+            }
+
+            let composing = imeIsComposing?() == true
+            let passTyping = shouldPassTyping?() == true
+            if sessionActive, !shift, Self.isSessionAction(keycode), searchIsEmpty?() != false, !composing {
                 let action = onSessionKey
                 DispatchQueue.main.async { action?(UInt16(keycode), false) }
                 return nil
+            }
+
+            if sessionActive, passTyping || composing {
+                return Unmanaged.passUnretained(event)
             }
 
             if sessionActive, let ch = Self.searchCharacter(keycode: keycode, shift: shift) {
@@ -271,7 +290,7 @@ final class HotkeyTap: @unchecked Sendable {
         switch keycode {
         case 13, 12, 46, 4, 3, 7: return true // W Q M H F X
         case 18, 19, 20, 21, 23, 22, 26, 28, 25: return true // 1-9
-        default: return isNavKey(keycode)
+        default: return isNavKey(keycode) || isFilterKey(keycode)
         }
     }
 
@@ -280,6 +299,11 @@ final class HotkeyTap: @unchecked Sendable {
         case 123, 124, 125, 126, 115, 119, 116, 121: return true
         default: return false
         }
+    }
+
+    /// `[` current Space, `]` current display.
+    static func isFilterKey(_ keycode: CGKeyCode) -> Bool {
+        keycode == 33 || keycode == 30
     }
 
     private static func searchCharacter(keycode: CGKeyCode, shift: Bool) -> String? {

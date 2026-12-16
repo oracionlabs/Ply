@@ -22,12 +22,14 @@ enum WindowCensus {
     ) -> [WindowModel] {
         let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let forceFrontApp = frontAppOnly || settings.defaultFilter == .frontApp
-        let displayOnly = settings.currentDisplayOnly || settings.defaultFilter == .currentDisplay
+        // Display/Space session filters live in the switcher so [ and ] can widen the list.
+        let displayOnly = false
         var results: [WindowModel] = []
         var seen = Set<CGWindowID>()
 
-        // Include off-screen (other Spaces) when enabled.
-        let options: CGWindowListOption = settings.includeOtherSpaces
+        // Include off-screen windows for other Spaces and Stage Manager.
+        let includeOffscreen = settings.includeOtherSpaces || StageManager.isEnabled
+        let options: CGWindowListOption = includeOffscreen
             ? [.excludeDesktopElements]
             : [.optionOnScreenOnly, .excludeDesktopElements]
 
@@ -58,13 +60,17 @@ enum WindowCensus {
             let frame = rect(from: entry[kCGWindowBounds as String] as? [String: Any])
             if frame.width < 80 || frame.height < 60 { continue }
 
-            let onScreen = (entry[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue
-                ?? (entry[kCGWindowIsOnscreen as String] as? Bool)
-                ?? true
-            let onOtherSpace = !onScreen
-            if onOtherSpace && !settings.includeOtherSpaces { continue }
+            let onScreen: Bool = {
+                if let n = entry[kCGWindowIsOnscreen as String] as? NSNumber { return n.boolValue }
+                if let b = entry[kCGWindowIsOnscreen as String] as? Bool { return b }
+                return SpaceSwitcher.isOnCurrentSpace(windowID)
+            }()
+            let spaceOff = windowID < 0x8000_0000 && !SpaceSwitcher.isOnCurrentSpace(windowID)
+            let onOtherSpace = !onScreen || spaceOff
+            if onOtherSpace && !includeOffscreen { continue }
 
-            if displayOnly && onScreen {
+            let parkedOffDisplay = !NSScreen.screens.contains { $0.frame.intersects(frame) }
+            if displayOnly && onScreen && !parkedOffDisplay {
                 let center = CGPoint(x: frame.midX, y: frame.midY)
                 // CGWindow bounds are in Cocoa-ish global space with origin bottom-left.
                 if !activeFrame.contains(center) && !activeFrame.intersects(frame) {
@@ -98,7 +104,9 @@ enum WindowCensus {
                 title: title,
                 axTitle: axTitle,
                 document: document,
-                bundleID: app.bundleIdentifier
+                bundleID: app.bundleIdentifier,
+                axWindow: axWindow,
+                pid: pid
             )
             let fullscreen = axWindow.map { axBool($0, "AXFullScreen") } ?? false
             let model = WindowModel(
@@ -127,6 +135,60 @@ enum WindowCensus {
             results.append(model)
         }
 
+        // CG sometimes omits other-Space / Stage Manager windows; fill from AX.
+        if includeOffscreen {
+            for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+                if app.bundleIdentifier == excludeBundleID { continue }
+                if settings.isBlacklisted(bundleID: app.bundleIdentifier) { continue }
+                if forceFrontApp, let frontPID, app.processIdentifier != frontPID { continue }
+                if isNoisy(bundleID: app.bundleIdentifier) { continue }
+                if app.isHidden && !settings.includeHidden { continue }
+                let axApp = AXUIElementCreateApplication(app.processIdentifier)
+                for axWindow in axWindows(in: axApp) {
+                    if isMinimized(axWindow) { continue }
+                    var liveID: CGWindowID = 0
+                    guard PlyAXUIElementGetWindow(axWindow, &liveID) == .success, liveID != 0 else { continue }
+                    if seen.contains(liveID) { continue }
+                    let title = axString(axWindow, kAXTitleAttribute) ?? app.localizedName ?? "Window"
+                    let frame = axFrame(axWindow)
+                    let owner = app.localizedName ?? "App"
+                    if shouldSkip(title: title, owner: owner, frame: frame, bundleID: app.bundleIdentifier) { continue }
+                    if let role = axString(axWindow, kAXRoleAttribute), role == kAXSheetRole { continue }
+                    let profile = BrowserProfile.resolvedProfile(
+                        title: title,
+                        axTitle: title,
+                        document: axDocument(axWindow),
+                        bundleID: app.bundleIdentifier,
+                        axWindow: axWindow,
+                        pid: app.processIdentifier
+                    )
+                    let model = WindowModel(
+                        windowID: liveID,
+                        pid: app.processIdentifier,
+                        bundleID: app.bundleIdentifier,
+                        appName: BrowserProfile.displayName(
+                            appName: owner,
+                            title: title,
+                            bundleID: app.bundleIdentifier,
+                            profile: profile
+                        ),
+                        title: title,
+                        frame: frame,
+                        minimized: false,
+                        hidden: app.isHidden,
+                        onOtherSpace: !SpaceSwitcher.isOnCurrentSpace(liveID),
+                        fullscreen: axBool(axWindow, "AXFullScreen"),
+                        profileName: profile,
+                        screenName: DisplayInfo.name(for: frame),
+                        axElement: axWindow
+                    )
+                    if settings.isWindowHidden(model) { continue }
+                    seen.insert(liveID)
+                    results.append(model)
+                }
+            }
+        }
+
         if settings.includeMinimized {
             for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
                 if app.bundleIdentifier == excludeBundleID { continue }
@@ -137,11 +199,15 @@ enum WindowCensus {
                 for axWindow in axWindows(in: axApp) {
                     guard isMinimized(axWindow) else { continue }
                     let title = axString(axWindow, kAXTitleAttribute) ?? app.localizedName ?? "Window"
+                    var liveID: CGWindowID = 0
+                    let realID = PlyAXUIElementGetWindow(axWindow, &liveID) == .success && liveID != 0 ? liveID : 0
                     var hasher = Hasher()
                     hasher.combine(app.processIdentifier)
                     hasher.combine(title)
-                    let synthetic = CGWindowID(0x8000_0000)
-                        | CGWindowID(UInt32(bitPattern: Int32(hasher.finalize() & 0x7FFF_FFFF)))
+                    let synthetic = realID != 0
+                        ? realID
+                        : CGWindowID(0x8000_0000)
+                            | CGWindowID(UInt32(bitPattern: Int32(hasher.finalize() & 0x7FFF_FFFF)))
                     if seen.contains(synthetic) { continue }
                     seen.insert(synthetic)
                     let owner = app.localizedName ?? "App"
@@ -149,7 +215,9 @@ enum WindowCensus {
                         title: title,
                         axTitle: title,
                         document: axDocument(axWindow),
-                        bundleID: app.bundleIdentifier
+                        bundleID: app.bundleIdentifier,
+                        axWindow: axWindow,
+                        pid: app.processIdentifier
                     )
                     let model = WindowModel(
                         windowID: synthetic,
@@ -162,13 +230,13 @@ enum WindowCensus {
                             profile: profile
                         ),
                         title: title,
-                        frame: .zero,
+                        frame: axFrame(axWindow),
                         minimized: true,
                         hidden: app.isHidden,
                         onOtherSpace: false,
                         fullscreen: false,
                         profileName: profile,
-                        screenName: nil,
+                        screenName: DisplayInfo.name(for: axFrame(axWindow)),
                         axElement: axWindow
                     )
                     if settings.isWindowHidden(model) { continue }
@@ -196,7 +264,17 @@ enum WindowCensus {
         if BrowserProfile.isChromium(bundleID: bundleID), frame.height > 0, frame.height < 80, frame.width >= 600 {
             return true
         }
-        if t.isEmpty && frame.width * frame.height < 180_000 { return true }
+        // Common off-Space parking / shadow window.
+        if abs(frame.width - 500) < 1, abs(frame.height - 500) < 1, abs(frame.minX) < 1, abs(frame.minY - 580) < 1 {
+            return true
+        }
+        if t.isEmpty && frame.width * frame.height < 180_000 {
+            // Stage Manager keeps parked windows off the visible desktop; don't drop them for a blank title.
+            if StageManager.isEnabled, !NSScreen.screens.contains(where: { $0.frame.intersects(frame) }) {
+                return false
+            }
+            return true
+        }
         if isNoisy(bundleID: bundleID), (t.isEmpty || t == owner), frame.width < 500 || frame.height < 350 {
             return true
         }
@@ -486,5 +564,18 @@ enum WindowCensus {
             return nil
         }
         return value as? String
+    }
+}
+
+enum StageManager {
+    static var isEnabled: Bool {
+        let defaults = UserDefaults(suiteName: "com.apple.WindowManager")
+        if defaults?.object(forKey: "GloballyEnabled") != nil {
+            return defaults?.bool(forKey: "GloballyEnabled") ?? false
+        }
+        if defaults?.object(forKey: "StageManagerEnabled") != nil {
+            return defaults?.bool(forKey: "StageManagerEnabled") ?? false
+        }
+        return false
     }
 }

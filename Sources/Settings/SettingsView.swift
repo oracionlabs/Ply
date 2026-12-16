@@ -308,8 +308,9 @@ struct SettingsView: View {
                 tipRow("F / X", "Toggle fullscreen, hide this window from Ply")
                 tipRow("1 – 9", "Jump to that tile while search is empty")
                 tipRow("← → ↑ ↓", "Move selection, including past the ninth tile")
+                tipRow("[ / ]", "Toggle current Space and current display while switching")
                 tipRow("⌘V", "Paste into search")
-                tipRow("Esc", "Cancel without switching")
+                tipRow("Esc or click outside", "Cancel without switching")
                 tipRow("Release modifiers", "Focus the highlighted window")
             }
         }
@@ -350,6 +351,21 @@ struct SettingsView: View {
                 Divider().opacity(0.4)
                 Toggle(isOn: $store.showAppBadge) {
                     settingLabel("Show app badge", "Small icon overlay on thumbnails")
+                }
+                Divider().opacity(0.4)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Thumbnail quality")
+                        .font(.subheadline.weight(.medium))
+                    Picker("Thumbnail quality", selection: $store.thumbnailQuality) {
+                        ForEach(ThumbnailQuality.allCases) { quality in
+                            Text(quality.title).tag(quality)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    Text("Fast is lighter while cycling. Sharp uses a larger capture.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -422,6 +438,14 @@ struct SettingsView: View {
                 Divider().opacity(0.4)
                 Toggle(isOn: $store.currentDisplayOnly) {
                     settingLabel("Current display only", "Ignore windows on other monitors")
+                }
+                Divider().opacity(0.4)
+                Toggle(isOn: $store.currentSpaceOnly) {
+                    settingLabel("Current Space only", "Start with this Space. Press [ while switching to show other Spaces")
+                }
+                Divider().opacity(0.4)
+                Toggle(isOn: $store.keepLastSearch) {
+                    settingLabel("Keep last search", "A quick second ⌘Tab restores the previous filter for a few seconds")
                 }
             }
 
@@ -716,6 +740,16 @@ struct SettingsView: View {
                 LabeledContent("Updates") {
                     Text("Homebrew cask")
                         .foregroundStyle(.secondary)
+                }
+            }
+
+            settingsCard(title: "Reset", subtitle: "Restore switcher appearance, shortcuts, filters, and blacklist defaults. Onboarding and hidden-window records stay.") {
+                HStack {
+                    Button("Reset switcher settings") {
+                        store.resetSwitcherPrefs()
+                        onRestartHotkeys()
+                    }
+                    Spacer()
                 }
             }
 

@@ -1,3 +1,4 @@
+import ApplicationServices
 import Foundation
 
 enum BrowserProfile {
@@ -97,7 +98,25 @@ enum BrowserProfile {
             return FirefoxProfiles.defaultName
         }
         if isSafari(bundleID: bundleID) {
-            return SafariProfiles.name(fromTitle: title) ?? SafariProfiles.name(fromTitle: axTitle ?? "")
+            return SafariProfiles.name(fromTitle: title)
+                ?? SafariProfiles.name(fromTitle: axTitle ?? "")
+        }
+        return nil
+    }
+
+    static func resolvedProfile(
+        title: String,
+        axTitle: String?,
+        document: String?,
+        bundleID: String?,
+        axWindow: AXUIElement?,
+        pid: pid_t
+    ) -> String? {
+        if let base = resolvedProfile(title: title, axTitle: axTitle, document: document, bundleID: bundleID) {
+            return base
+        }
+        if isSafari(bundleID: bundleID) {
+            return SafariProfiles.name(for: axWindow, pid: pid)
         }
         return nil
     }
@@ -145,6 +164,9 @@ enum FirefoxProfiles {
 }
 
 enum SafariProfiles {
+    private static var cachedNames: [String] = []
+    private static var cachedAt: Date?
+
     static func name(fromTitle title: String) -> String? {
         let markers = [" — ", " - Safari - ", " – "]
         for marker in markers {
@@ -156,6 +178,154 @@ enum SafariProfiles {
             }
         }
         return nil
+    }
+
+    static func name(for window: AXUIElement?, pid: pid_t) -> String? {
+        if let window, let fromAX = nameFromAX(window) { return fromAX }
+        let names = profileNames(pid: pid)
+        if names.count == 1 { return names[0] }
+        if names.contains(where: { $0.caseInsensitiveCompare("Personal") == .orderedSame }) {
+            return "Personal"
+        }
+        return names.first
+    }
+
+    static func profileNames(pid: pid_t) -> [String] {
+        if let cachedAt, Date().timeIntervalSince(cachedAt) < 4, !cachedNames.isEmpty {
+            return cachedNames
+        }
+        var names: [String] = []
+        let app = AXUIElementCreateApplication(pid)
+        var menuRef: AnyObject?
+        if AXUIElementCopyAttributeValue(app, kAXMenuBarAttribute as CFString, &menuRef) == .success,
+           let menuRef,
+           CFGetTypeID(menuRef) == AXUIElementGetTypeID() {
+            collectFileMenuProfiles(unsafeBitCast(menuRef, to: AXUIElement.self), into: &names)
+        }
+        if names.isEmpty { names = ["Personal"] }
+        cachedNames = names
+        cachedAt = Date()
+        return names
+    }
+
+    private static func nameFromAX(_ window: AXUIElement) -> String? {
+        var queue: [(AXUIElement, Int)] = [(window, 0)]
+        while !queue.isEmpty {
+            let (el, depth) = queue.removeFirst()
+            if depth > 5 { continue }
+            let ident = axString(el, kAXIdentifierAttribute) ?? ""
+            let desc = axString(el, kAXDescriptionAttribute) ?? ""
+            let title = axString(el, kAXTitleAttribute) ?? ""
+            let help = axString(el, kAXHelpAttribute) ?? ""
+            if ident.localizedCaseInsensitiveContains("profile") {
+                if let parsed = parseProfileToken(ident) { return parsed }
+            }
+            for text in [desc, title, help] {
+                if let parsed = parseProfilePhrase(text) { return parsed }
+            }
+            var children: AnyObject?
+            if AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &children) == .success,
+               let kids = children as? [AXUIElement] {
+                for kid in kids.prefix(48) {
+                    queue.append((kid, depth + 1))
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func collectFileMenuProfiles(_ menuBar: AXUIElement, into names: inout [String]) {
+        var children: AnyObject?
+        guard AXUIElementCopyAttributeValue(menuBar, kAXChildrenAttribute as CFString, &children) == .success,
+              let items = children as? [AXUIElement]
+        else { return }
+        for item in items {
+            let title = axString(item, kAXTitleAttribute) ?? ""
+            guard title == "File" else { continue }
+            var menus: AnyObject?
+            guard AXUIElementCopyAttributeValue(item, kAXChildrenAttribute as CFString, &menus) == .success,
+                  let menuKids = menus as? [AXUIElement]
+            else { continue }
+            for menu in menuKids {
+                var entries: AnyObject?
+                guard AXUIElementCopyAttributeValue(menu, kAXChildrenAttribute as CFString, &entries) == .success,
+                      let menuItems = entries as? [AXUIElement]
+                else { continue }
+                for entry in menuItems {
+                    considerMenuItem(entry, into: &names)
+                    var sub: AnyObject?
+                    if AXUIElementCopyAttributeValue(entry, kAXChildrenAttribute as CFString, &sub) == .success,
+                       let subMenus = sub as? [AXUIElement] {
+                        for subMenu in subMenus {
+                            var subEntries: AnyObject?
+                            if AXUIElementCopyAttributeValue(subMenu, kAXChildrenAttribute as CFString, &subEntries) == .success,
+                               let subItems = subEntries as? [AXUIElement] {
+                                for subItem in subItems {
+                                    considerMenuItem(subItem, into: &names)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static func considerMenuItem(_ item: AXUIElement, into names: inout [String]) {
+        let title = (axString(item, kAXTitleAttribute) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let ident = axString(item, kAXIdentifierAttribute) ?? ""
+        if ident.contains("isDefaultProfile=true"), !names.contains(where: { $0.caseInsensitiveCompare("Personal") == .orderedSame }) {
+            names.append("Personal")
+        }
+        if let named = parseNewWindowTitle(title),
+           !names.contains(where: { $0.caseInsensitiveCompare(named) == .orderedSame }) {
+            names.append(named)
+        }
+        if ident.localizedCaseInsensitiveContains("profile"),
+           let parsed = parseProfileToken(ident),
+           !names.contains(where: { $0.caseInsensitiveCompare(parsed) == .orderedSame }) {
+            names.append(parsed)
+        }
+    }
+
+    private static func parseNewWindowTitle(_ title: String) -> String? {
+        let lower = title.lowercased()
+        guard lower.hasPrefix("new "), lower.hasSuffix(" window"), title.count > 11 else { return nil }
+        if lower == "new window" || lower == "new private window" { return nil }
+        let inner = String(title.dropFirst(4).dropLast(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return inner.isEmpty ? nil : inner
+    }
+
+    private static func parseProfilePhrase(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let lower = trimmed.lowercased()
+        guard lower.contains("profile") else { return nil }
+        if lower == "profile" || lower == "profiles" || lower.contains("create profile") { return nil }
+        if let range = trimmed.range(of: "profile", options: [.caseInsensitive]) {
+            let tail = String(trimmed[range.upperBound...])
+                .trimmingCharacters(in: CharacterSet(charactersIn: " :·-—"))
+            if !tail.isEmpty { return tail }
+        }
+        return nil
+    }
+
+    private static func parseProfileToken(_ ident: String) -> String? {
+        if let range = ident.range(of: "Profile=", options: [.caseInsensitive]) {
+            let tail = String(ident[range.upperBound...])
+                .split(separator: "&").first.map(String.init)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !tail.isEmpty, tail.lowercased() != "true", tail.lowercased() != "false" {
+                return tail.removingPercentEncoding ?? tail
+            }
+        }
+        return nil
+    }
+
+    private static func axString(_ element: AXUIElement, _ attribute: String) -> String? {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
+        return value as? String
     }
 }
 

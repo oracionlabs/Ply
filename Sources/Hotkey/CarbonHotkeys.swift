@@ -12,6 +12,9 @@ final class CarbonHotkeys {
     var onCancel: (() -> Void)?
     var onSearchChar: ((String) -> Void)?
     var onSessionKey: ((UInt16, Bool) -> Void)?
+    var shouldPassTyping: (() -> Bool)?
+    var searchIsEmpty: (() -> Bool)?
+    var imeIsComposing: (() -> Bool)?
 
     private var handlerRef: EventHandlerRef?
     private var hotKeyAll: EventHotKeyRef?
@@ -147,10 +150,14 @@ final class CarbonHotkeys {
             // Swallow Tab/Esc while switcher is up; let flagsChanged through.
             if event.type == .keyDown {
                 let code = event.keyCode
+                let composing = self?.imeIsComposing?() == true
+                let empty = self?.searchIsEmpty?() != false
                 if code == 53 || code == self?.fallback.keyCode || code == self?.withinAppKey
                     || code == 36 || code == 76
-                    || HotkeyTap.isSessionAction(CGKeyCode(code))
-                    || HotkeyTap.isNavKey(CGKeyCode(code)) {
+                    || HotkeyTap.isNavKey(CGKeyCode(code))
+                    || HotkeyTap.isFilterKey(CGKeyCode(code))
+                    || (!composing && empty && !event.modifierFlags.contains(.shift)
+                        && HotkeyTap.isSessionAction(CGKeyCode(code))) {
                     return nil
                 }
             }
@@ -204,15 +211,24 @@ final class CarbonHotkeys {
                 return
             }
             if event.modifierFlags.contains(.command), event.keyCode == 9 {
-                onSearchChar?(NSPasteboard.general.string(forType: .string) ?? "")
+                if shouldPassTyping?() != true {
+                    onSearchChar?(NSPasteboard.general.string(forType: .string) ?? "")
+                }
                 return
             }
-            if HotkeyTap.isNavKey(CGKeyCode(event.keyCode)) {
+            if HotkeyTap.isNavKey(CGKeyCode(event.keyCode)) || HotkeyTap.isFilterKey(CGKeyCode(event.keyCode)) {
                 onSessionKey?(event.keyCode, event.modifierFlags.contains(.shift))
                 return
             }
-            if !event.modifierFlags.contains(.shift), HotkeyTap.isSessionAction(CGKeyCode(event.keyCode)) {
+            let composing = imeIsComposing?() == true
+            if !event.modifierFlags.contains(.shift),
+               HotkeyTap.isSessionAction(CGKeyCode(event.keyCode)),
+               searchIsEmpty?() != false,
+               !composing {
                 onSessionKey?(event.keyCode, false)
+                return
+            }
+            if shouldPassTyping?() == true || composing {
                 return
             }
             if let chars = event.charactersIgnoringModifiers, chars.count == 1 {

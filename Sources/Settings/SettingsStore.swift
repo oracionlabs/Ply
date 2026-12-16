@@ -32,6 +32,9 @@ final class SettingsStore: ObservableObject {
         static let cmdTabExceptions = "cmdTabExceptions"
         static let hiddenWindows = "hiddenWindows"
         static let ungroupApps = "ungroupApps"
+        static let thumbnailQuality = "thumbnailQuality"
+        static let keepLastSearch = "keepLastSearch"
+        static let currentSpaceOnly = "currentSpaceOnly"
     }
 
     static let defaultBlacklist = ["com.omnissa", "com.vmware.horizon", "com.sshwing"]
@@ -89,6 +92,11 @@ final class SettingsStore: ObservableObject {
     @Published var ungroupApps: [String] {
         didSet { UserDefaults.standard.set(ungroupApps, forKey: Keys.ungroupApps) }
     }
+    @Published var thumbnailQuality: ThumbnailQuality {
+        didSet { UserDefaults.standard.set(thumbnailQuality.rawValue, forKey: Keys.thumbnailQuality) }
+    }
+    @Published var keepLastSearch: Bool { didSet { save(keepLastSearch, Keys.keepLastSearch) } }
+    @Published var currentSpaceOnly: Bool { didSet { save(currentSpaceOnly, Keys.currentSpaceOnly) } }
 
     init() {
         let d = UserDefaults.standard
@@ -124,6 +132,9 @@ final class SettingsStore: ObservableObject {
         cmdTabExceptions = d.stringArray(forKey: Keys.cmdTabExceptions) ?? []
         hiddenWindows = d.stringArray(forKey: Keys.hiddenWindows) ?? []
         ungroupApps = d.stringArray(forKey: Keys.ungroupApps) ?? Self.defaultUngroupApps
+        thumbnailQuality = ThumbnailQuality(rawValue: d.string(forKey: Keys.thumbnailQuality) ?? "") ?? .medium
+        keepLastSearch = d.object(forKey: Keys.keepLastSearch) as? Bool ?? true
+        currentSpaceOnly = d.object(forKey: Keys.currentSpaceOnly) as? Bool ?? false
         // Prefer native strip+preview; migrate blank/unknown values.
         if let raw = d.string(forKey: Keys.style), let parsed = SwitcherStyle(rawValue: raw) {
             style = parsed
@@ -230,6 +241,36 @@ final class SettingsStore: ObservableObject {
         takeoverChord = .cmdTab
         fallbackChord = .optionTab
         withinAppKey = HotkeyChord.grave
+    }
+
+    /// Restore switcher prefs. Leaves onboarding, launch-at-login, and hidden-window records alone.
+    func resetSwitcherPrefs() {
+        includeMinimized = true
+        includeHidden = true
+        includeOtherSpaces = true
+        currentDisplayOnly = false
+        currentSpaceOnly = false
+        livePreview = true
+        hoverSelects = true
+        hoverRaises = false
+        showTitles = true
+        showAppBadge = true
+        enableCmdTab = true
+        enableOptionTab = true
+        midClickClose = true
+        scrollToCycle = true
+        groupByApp = true
+        holdDelay = true
+        holdDelayMs = 180
+        keepLastSearch = true
+        thumbnailQuality = .medium
+        style = .native
+        tileSize = .large
+        defaultFilter = .allWindows
+        blacklist = Self.defaultBlacklist
+        ungroupApps = Self.defaultUngroupApps
+        cmdTabExceptions = []
+        resetShortcuts()
     }
 
     var withinAppDisplay: String {

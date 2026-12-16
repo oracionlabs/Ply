@@ -111,3 +111,27 @@ enum DefaultFilter: String, CaseIterable, Identifiable {
         }
     }
 }
+
+enum ThumbnailQuality: String, CaseIterable, Identifiable {
+    case low
+    case medium
+    case high
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .low: return "Fast"
+        case .medium: return "Balanced"
+        case .high: return "Sharp"
+        }
+    }
+
+    var maxPixels: CGFloat {
+        switch self {
+        case .low: return 480
+        case .medium: return 960
+        case .high: return 1440
+        }
+    }
+}
