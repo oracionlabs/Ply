@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import CoreGraphics
 
 /// Option-Tab hotkeys via Carbon — works without Input Monitoring.
 /// Hold ⌥, tap Tab to cycle; release ⌥ to focus the selected window.
@@ -10,6 +11,7 @@ final class CarbonHotkeys {
     var onCommit: (() -> Void)?
     var onCancel: (() -> Void)?
     var onSearchChar: ((String) -> Void)?
+    var onSessionKey: ((UInt16, Bool) -> Void)?
 
     private var handlerRef: EventHandlerRef?
     private var hotKeyAll: EventHotKeyRef?
@@ -146,7 +148,8 @@ final class CarbonHotkeys {
             if event.type == .keyDown {
                 let code = event.keyCode
                 if code == 53 || code == self?.fallback.keyCode || code == self?.withinAppKey
-                    || code == 123 || code == 124 || code == 36 || code == 76 {
+                    || code == 123 || code == 124 || code == 36 || code == 76
+                    || HotkeyTap.isSessionAction(CGKeyCode(code)) {
                     return nil
                 }
             }
@@ -205,6 +208,10 @@ final class CarbonHotkeys {
             }
             if event.keyCode == 124 {
                 onCycle?(1)
+                return
+            }
+            if !event.modifierFlags.contains(.shift), HotkeyTap.isSessionAction(CGKeyCode(event.keyCode)) {
+                onSessionKey?(event.keyCode, false)
                 return
             }
             if let chars = event.charactersIgnoringModifiers, chars.count == 1 {

@@ -12,6 +12,9 @@ final class HotkeyTap: @unchecked Sendable {
     var onCancel: (() -> Void)?
     var onInstalled: (() -> Void)?
     var onSearchChar: ((String) -> Void)?
+    /// Return true when the key was handled as an action / jump.
+    var onSessionKey: ((UInt16, Bool) -> Void)?
+    var shouldPassThroughTakeover: (() -> Bool)?
 
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
@@ -197,6 +200,9 @@ final class HotkeyTap: @unchecked Sendable {
             }
 
             if takeover.matches(event) {
+                if !sessionActive, shouldPassThroughTakeover?() == true {
+                    return Unmanaged.passUnretained(event)
+                }
                 // Swallow so a ⌘Tab takeover never shows the macOS strip.
                 if !sessionActive {
                     sessionActive = true
@@ -228,6 +234,12 @@ final class HotkeyTap: @unchecked Sendable {
                 return nil
             }
 
+            if sessionActive, !shift, Self.isSessionAction(keycode) {
+                let action = onSessionKey
+                DispatchQueue.main.async { action?(UInt16(keycode), false) }
+                return nil
+            }
+
             if sessionActive, let ch = Self.searchCharacter(keycode: keycode, shift: shift) {
                 let search = onSearchChar
                 DispatchQueue.main.async { search?(ch) }
@@ -240,6 +252,14 @@ final class HotkeyTap: @unchecked Sendable {
         }
 
         return Unmanaged.passUnretained(event)
+    }
+
+    static func isSessionAction(_ keycode: CGKeyCode) -> Bool {
+        switch keycode {
+        case 13, 12, 46, 4: return true // W Q M H
+        case 18, 19, 20, 21, 23, 22, 26, 28, 25: return true // 1-9
+        default: return false
+        }
     }
 
     private static func searchCharacter(keycode: CGKeyCode, shift: Bool) -> String? {

@@ -38,6 +38,7 @@ final class AppController {
             self?.carbon.noteSessionEnded()
         }
         carbon.onSearchChar = { [weak self] ch in self?.switcher.appendSearch(ch) }
+        carbon.onSessionKey = { [weak self] code, shift in self?.switcher.handleSessionKey(code, shift: shift) }
         carbon.apply(fallback: settings.fallbackChord, withinAppKey: settings.withinAppKey)
         if settings.enableOptionTab { carbon.start() }
 
@@ -49,6 +50,11 @@ final class AppController {
         eventTap.onCommit = { [weak self] in self?.switcher.commit() }
         eventTap.onCancel = { [weak self] in self?.switcher.cancel() }
         eventTap.onSearchChar = { [weak self] ch in self?.switcher.appendSearch(ch) }
+        eventTap.onSessionKey = { [weak self] code, shift in self?.switcher.handleSessionKey(code, shift: shift) }
+        eventTap.shouldPassThroughTakeover = { [weak self] in
+            let bid = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            return self?.settings.isCmdTabExcepted(bundleID: bid) == true
+        }
         eventTap.onInstalled = {
             CodeIdentity.markBound()
             PlyLog.write("⌘Tab ready cdhash=\(CodeIdentity.cdHash.prefix(12))")

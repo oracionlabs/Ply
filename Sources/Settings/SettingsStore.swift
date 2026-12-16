@@ -27,6 +27,8 @@ final class SettingsStore: ObservableObject {
         static let takeoverChord = "takeoverChord"
         static let fallbackChord = "fallbackChord"
         static let withinAppKey = "withinAppKey"
+        static let holdDelay = "holdDelay"
+        static let cmdTabExceptions = "cmdTabExceptions"
     }
 
     @Published var includeMinimized: Bool { didSet { save(includeMinimized, Keys.includeMinimized) } }
@@ -68,6 +70,10 @@ final class SettingsStore: ObservableObject {
     @Published var withinAppKey: UInt16 {
         didSet { UserDefaults.standard.set(Int(withinAppKey), forKey: Keys.withinAppKey) }
     }
+    @Published var holdDelay: Bool { didSet { save(holdDelay, Keys.holdDelay) } }
+    @Published var cmdTabExceptions: [String] {
+        didSet { UserDefaults.standard.set(cmdTabExceptions, forKey: Keys.cmdTabExceptions) }
+    }
 
     init() {
         let d = UserDefaults.standard
@@ -93,6 +99,8 @@ final class SettingsStore: ObservableObject {
         } else {
             withinAppKey = HotkeyChord.grave
         }
+        holdDelay = d.object(forKey: Keys.holdDelay) as? Bool ?? true
+        cmdTabExceptions = d.stringArray(forKey: Keys.cmdTabExceptions) ?? []
         // Prefer native strip+preview; migrate blank/unknown values.
         if let raw = d.string(forKey: Keys.style), let parsed = SwitcherStyle(rawValue: raw) {
             style = parsed
@@ -130,6 +138,22 @@ final class SettingsStore: ObservableObject {
 
     func removeBlacklist(_ entry: String) {
         blacklist.removeAll { $0 == entry }
+    }
+
+    func isCmdTabExcepted(bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        let lower = bundleID.lowercased()
+        return cmdTabExceptions.contains { lower.hasPrefix($0.lowercased()) || lower.contains($0.lowercased()) }
+    }
+
+    func addCmdTabException(_ entry: String) {
+        let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !cmdTabExceptions.contains(trimmed) else { return }
+        cmdTabExceptions.append(trimmed)
+    }
+
+    func removeCmdTabException(_ entry: String) {
+        cmdTabExceptions.removeAll { $0 == entry }
     }
 
     func resetShortcuts() {

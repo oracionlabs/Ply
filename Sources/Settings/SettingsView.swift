@@ -50,6 +50,7 @@ struct SettingsView: View {
 
     @State private var pane: SettingsPane = .general
     @State private var blacklistDraft = ""
+    @State private var exceptionDraft = ""
     @State private var axOn = false
     @State private var listenOn = false
     @State private var scOn = false
@@ -301,6 +302,8 @@ struct SettingsView: View {
                 tipRow("\(store.takeoverChord.display) / ⇧", "Cycle apps (or windows if ungrouped)")
                 tipRow("\(store.takeoverChord.display.dropLast(HotkeyChord.keyName(store.takeoverChord.keyCode).count))\(store.withinAppDisplay)", "Next window inside the selected app")
                 tipRow("Type while open", "Filter by app or title")
+                tipRow("W / Q / M / H", "Close, quit, minimize, hide — Shift types the letter")
+                tipRow("1 – 9", "Jump to that tile while search is empty")
                 tipRow("Esc", "Cancel without switching")
                 tipRow("Release modifiers", "Focus the highlighted window")
             }
@@ -367,6 +370,10 @@ struct SettingsView: View {
                 Toggle(isOn: $store.livePreview) {
                     settingLabel("Raise window while Tab-cycling", "Preview the target as you press Tab")
                 }
+                Divider().opacity(0.4)
+                Toggle(isOn: $store.holdDelay) {
+                    settingLabel("Hold delay", "Wait a beat before showing the switcher, so a quick tap stays quiet")
+                }
             }
 
             settingsCard(title: "Which windows", subtitle: "Control what appears in the switcher.") {
@@ -398,6 +405,52 @@ struct SettingsView: View {
                 Divider().opacity(0.4)
                 Toggle(isOn: $store.midClickClose) {
                     settingLabel("Middle-click closes", "Close a window from its tile")
+                }
+            }
+
+            settingsCard(
+                title: "⌘Tab exceptions",
+                subtitle: "When one of these apps is frontmost, Ply leaves the macOS switcher alone. ⌥Tab still opens Ply."
+            ) {
+                if store.cmdTabExceptions.isEmpty {
+                    Text("No exceptions.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 8)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(store.cmdTabExceptions.enumerated()), id: \.element) { index, entry in
+                            HStack {
+                                Image(systemName: "app.dashed")
+                                    .foregroundStyle(.secondary)
+                                Text(entry)
+                                    .font(.body.monospaced())
+                                Spacer()
+                                Button {
+                                    store.removeCmdTabException(entry)
+                                } label: {
+                                    Image(systemName: "minus.circle.fill")
+                                        .foregroundStyle(.red.opacity(0.85))
+                                }
+                                .buttonStyle(.plain)
+                                .help("Remove")
+                            }
+                            .padding(.vertical, 8)
+                            if index < store.cmdTabExceptions.count - 1 {
+                                Divider().opacity(0.35)
+                            }
+                        }
+                    }
+                }
+
+                Divider().opacity(0.4)
+
+                HStack(spacing: 10) {
+                    TextField("com.example.app or prefix", text: $exceptionDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(addException)
+                    Button("Add") { addException() }
+                        .disabled(exceptionDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
@@ -634,6 +687,11 @@ struct SettingsView: View {
     private func addBlacklist() {
         store.addBlacklist(blacklistDraft)
         blacklistDraft = ""
+    }
+
+    private func addException() {
+        store.addCmdTabException(exceptionDraft)
+        exceptionDraft = ""
     }
 
     private func refresh() {

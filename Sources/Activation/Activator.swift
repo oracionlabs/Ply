@@ -50,6 +50,15 @@ enum Activator {
         AXUIElementSetAttributeValue(ax, "AXFullScreen" as CFString, kCFBooleanTrue)
     }
 
+    static func hideApp(_ window: WindowModel) {
+        NSRunningApplication(processIdentifier: window.pid)?.hide()
+    }
+
+    static func quitApp(_ window: WindowModel) {
+        guard window.bundleID != Bundle.main.bundleIdentifier else { return }
+        NSRunningApplication(processIdentifier: window.pid)?.terminate()
+    }
+
     static func close(_ window: WindowModel) {
         guard let ax = window.axElement else { return }
         var button: AnyObject?

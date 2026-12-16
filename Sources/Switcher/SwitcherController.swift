@@ -15,6 +15,8 @@ final class SwitcherController {
     private var thumbnailObserver: NSObjectProtocol?
     private var originalFrontApp: NSRunningApplication?
     private var thumbnailRefreshPending = false
+    private var pendingShow = false
+    private var showWork: DispatchWorkItem?
 
     init() {
         panel.onSelectIndex = { [weak self] index in self?.select(index, fromHover: true) }
@@ -78,6 +80,23 @@ final class SwitcherController {
         selection = entries.count > 1 ? 1 : 0
         readyForCycle = false
         originalFrontApp = NSWorkspace.shared.frontmostApplication
+        pendingShow = true
+        prefetchSelection()
+        if settings.holdDelay {
+            let work = DispatchWorkItem { [weak self] in self?.revealPanel() }
+            showWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
+        } else {
+            revealPanel()
+            peekSelected()
+        }
+    }
+
+    private func revealPanel() {
+        guard pendingShow, let settings else { return }
+        pendingShow = false
+        showWork?.cancel()
+        showWork = nil
         refreshPanel()
         panel.show(
             entries: entries,
@@ -86,13 +105,20 @@ final class SwitcherController {
             settings: settings,
             searchText: searchText
         )
-        prefetchSelection()
         peekSelected()
     }
 
     /// Tab — move between apps / entries.
     func cycle(by delta: Int) {
         guard !entries.isEmpty else { return }
+        if pendingShow && !readyForCycle {
+            // Opening Tab: wait out the hold delay unless the user Tabs again.
+            readyForCycle = true
+            return
+        }
+        if pendingShow {
+            revealPanel()
+        }
         if !readyForCycle {
             readyForCycle = true
             refreshPanel()
@@ -117,6 +143,7 @@ final class SwitcherController {
             cycle(by: delta)
             return
         }
+        if pendingShow { revealPanel() }
         if !readyForCycle { readyForCycle = true }
         let count = entry.windows.count
         entry.windowIndex = (entry.windowIndex + delta % count + count) % count
@@ -124,6 +151,45 @@ final class SwitcherController {
         refreshPanel()
         prefetchSelection()
         peekSelected()
+    }
+
+    func handleSessionKey(_ keyCode: UInt16, shift: Bool) {
+        if pendingShow { revealPanel() }
+        if !searchText.isEmpty || shift {
+            if let ch = searchCharacter(keyCode: keyCode, shift: shift) {
+                appendSearch(ch)
+            }
+            return
+        }
+
+        switch keyCode {
+        case 13: // W
+            guard entries.indices.contains(selection) else { return }
+            Activator.close(entries[selection].focused)
+            removeEntry(at: selection)
+        case 12: // Q
+            guard entries.indices.contains(selection) else { return }
+            let pid = entries[selection].focused.pid
+            Activator.quitApp(entries[selection].focused)
+            allWindows.removeAll { $0.pid == pid }
+            applySearch(searchText)
+            if entries.isEmpty { cancel() }
+        case 46: // M
+            guard entries.indices.contains(selection) else { return }
+            Activator.minimize(entries[selection].focused)
+            removeEntry(at: selection)
+        case 4: // H
+            guard entries.indices.contains(selection) else { return }
+            let pid = entries[selection].focused.pid
+            Activator.hideApp(entries[selection].focused)
+            allWindows.removeAll { $0.pid == pid }
+            applySearch(searchText)
+            if entries.isEmpty { cancel() }
+        default:
+            if let index = Self.digitIndex(keyCode), entries.indices.contains(index) {
+                select(index, fromHover: false)
+            }
+        }
     }
 
     func appendSearch(_ scalar: String) {
@@ -143,6 +209,9 @@ final class SwitcherController {
     }
 
     func commit() {
+        showWork?.cancel()
+        showWork = nil
+        pendingShow = false
         guard entries.indices.contains(selection) else {
             tearDown(restoreFront: true)
             return
@@ -184,6 +253,7 @@ final class SwitcherController {
         if selection == 0, entries.count > 1, text.isEmpty {
             selection = 1
         }
+        if pendingShow { revealPanel() }
         refreshPanel()
         peekSelected()
         onSearchChanged?(searchText)
@@ -258,6 +328,27 @@ final class SwitcherController {
         thumbnails.prefetch(windows: flat, prioritize: priority)
     }
 
+    private static func digitIndex(_ keyCode: UInt16) -> Int? {
+        let map: [UInt16: Int] = [
+            18: 0, 19: 1, 20: 2, 21: 3, 23: 4, 22: 5, 26: 6, 28: 7, 25: 8,
+        ]
+        return map[keyCode]
+    }
+
+    private func searchCharacter(keyCode: UInt16, shift: Bool) -> String? {
+        let letters: [UInt16: String] = [
+            0: "a", 1: "s", 2: "d", 3: "f", 4: "h", 5: "g", 6: "z", 7: "x", 8: "c", 9: "v",
+            11: "b", 12: "q", 13: "w", 14: "e", 15: "r", 16: "y", 17: "t", 31: "o", 32: "u",
+            34: "i", 35: "p", 37: "l", 38: "j", 40: "k", 45: "n", 46: "m",
+            18: "1", 19: "2", 20: "3", 21: "4", 22: "6", 23: "5", 25: "9", 26: "7", 28: "8", 29: "0",
+        ]
+        guard var ch = letters[keyCode] else { return nil }
+        if shift, let scalar = ch.unicodeScalars.first, CharacterSet.letters.contains(scalar) {
+            ch = ch.uppercased()
+        }
+        return ch
+    }
+
     private func scheduleThumbnailRefresh() {
         guard panel.isVisible, !thumbnailRefreshPending else { return }
         thumbnailRefreshPending = true
@@ -270,7 +361,7 @@ final class SwitcherController {
     }
 
     private func refreshPanel() {
-        guard let settings else { return }
+        guard let settings, panel.isVisible else { return }
         panel.update(
             entries: entries,
             selection: selection,
@@ -281,6 +372,9 @@ final class SwitcherController {
     }
 
     private func resetState() {
+        showWork?.cancel()
+        showWork = nil
+        pendingShow = false
         allWindows = []
         entries = []
         selection = 0
@@ -290,6 +384,9 @@ final class SwitcherController {
     }
 
     private func tearDown(restoreFront: Bool) {
+        showWork?.cancel()
+        showWork = nil
+        pendingShow = false
         thumbnails.cancelAll()
         panel.hide()
         let restore = originalFrontApp
