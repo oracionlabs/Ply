@@ -22,6 +22,7 @@ final class SwitcherController {
     private var clickMonitor: Any?
     private var sessionCurrentSpaceOnly = false
     private var sessionCurrentDisplayOnly = false
+    private var peekedMinimized: [WindowModel] = []
     private static var lastSearch = ""
     private static var lastSearchAt: Date?
 
@@ -110,8 +111,11 @@ final class SwitcherController {
         readyForCycle = false
         originalFrontApp = NSWorkspace.shared.frontmostApplication
         spaceSnapshot = SpaceSwitcher.snapshot()
+        peekedMinimized = []
         pendingShow = true
-        installClickMonitor()
+        if settings.clickOutsideCancels {
+            installClickMonitor()
+        }
         prefetchSelection()
         let delay = settings.holdDelay ? max(settings.holdDelayMs, 0) : 0
         if delay > 0 {
@@ -296,6 +300,7 @@ final class SwitcherController {
             return
         }
         let target = entries[selection].focused
+        let remimize = peekedMinimized.filter { $0.windowID != target.windowID || $0.pid != target.pid }
         PlyLog.write("commit \(target.appName)")
         WindowHistory.shared.record(target)
         rememberSearch()
@@ -303,6 +308,9 @@ final class SwitcherController {
         panel.hide()
         resetState()
         onSessionEnded?()
+        for window in remimize {
+            Activator.minimize(window)
+        }
         DispatchQueue.main.async { Activator.focus(target) }
     }
 
@@ -414,8 +422,19 @@ final class SwitcherController {
         if !force {
             guard readyForCycle else { return }
         }
-        Activator.peek(entries[selection].focused)
+        let window = entries[selection].focused
+        if window.minimized, !peekedMinimized.contains(where: { $0.windowID == window.windowID && $0.pid == window.pid }) {
+            peekedMinimized.append(window)
+        }
+        Activator.peek(window, switchSpace: settings?.livePreviewSwitchesSpace != false)
         panel.keepAbove()
+        if window.minimized {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+                guard let self, self.panel.isVisible else { return }
+                self.prefetchSelection()
+                self.refreshPanel()
+            }
+        }
     }
 
     private func prefetchSelection() {
@@ -506,6 +525,7 @@ final class SwitcherController {
         searchText = ""
         originalFrontApp = nil
         spaceSnapshot = nil
+        peekedMinimized = []
         removeClickMonitor()
     }
 
@@ -517,10 +537,14 @@ final class SwitcherController {
         panel.hide()
         let restore = originalFrontApp
         let snapshot = spaceSnapshot
+        let remimize = peekedMinimized
         rememberSearch()
         resetState()
         onSessionEnded?()
         if restoreFront {
+            for window in remimize {
+                Activator.minimize(window)
+            }
             if let snapshot {
                 SpaceSwitcher.restore(snapshot)
             }
@@ -551,7 +575,9 @@ final class SwitcherController {
         var parts = ["W close  Q quit  M min  H hide  F full  X hide from Ply  ← → jump"]
         parts.append(sessionCurrentSpaceOnly ? "[ all Spaces" : "[ this Space")
         parts.append(sessionCurrentDisplayOnly ? "] all displays" : "] this display")
-        parts.append("click outside cancels")
+        if settings?.clickOutsideCancels == true {
+            parts.append("click outside cancels")
+        }
         return parts.joined(separator: "  ·  ")
     }
 

@@ -365,15 +365,34 @@ enum ProfileCatalog {
            let info = profile["info_cache"] as? [String: Any] {
             for (profileKey, value) in info {
                 if let dict = value as? [String: Any] {
-                    let name = (dict["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if let name, !name.isEmpty {
-                        map[profileKey] = name
+                    if let pretty = prettyProfileName(dict) {
+                        map[profileKey] = pretty
                     }
                 }
             }
         }
         cache[key] = map
         return map
+    }
+
+    /// Prefer a person name when Chromium still calls the profile “Profile 1”.
+    private static func prettyProfileName(_ dict: [String: Any]) -> String? {
+        let name = (dict["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let gaia = (dict["gaia_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let user = (dict["user_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !name.isEmpty, !isGenericProfileName(name) { return name }
+        if !gaia.isEmpty { return gaia }
+        if !user.isEmpty {
+            return user.split(separator: "@").first.map(String.init) ?? user
+        }
+        return name.isEmpty ? nil : name
+    }
+
+    private static func isGenericProfileName(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        if lower == "default" || lower == "person 1" { return true }
+        if lower.hasPrefix("profile "), lower.dropFirst(8).allSatisfy(\.isNumber) { return true }
+        return false
     }
 
     private static func localStateURL(bundleID: String?) -> URL? {

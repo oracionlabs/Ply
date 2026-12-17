@@ -57,14 +57,12 @@ final class AppController {
         }
         eventTap.shouldPassTyping = { [weak self] in self?.switcher.shouldPassTyping == true }
         eventTap.searchIsEmpty = { [weak self] in self?.switcher.searchIsEmpty ?? true }
-        eventTap.imeIsComposing = { [weak self] in
-            (self?.switcher.imeIsComposing == true) || SwitcherPanel.usesCompositionInput()
-        }
+        eventTap.imeIsComposing = { [weak self] in self?.switcher.imeIsComposing == true }
+        eventTap.imeKeyboardActive = { SwitcherPanel.usesIMEKeyboard() }
         carbon.shouldPassTyping = { [weak self] in self?.switcher.shouldPassTyping == true }
         carbon.searchIsEmpty = { [weak self] in self?.switcher.searchIsEmpty ?? true }
-        carbon.imeIsComposing = { [weak self] in
-            (self?.switcher.imeIsComposing == true) || SwitcherPanel.usesCompositionInput()
-        }
+        carbon.imeIsComposing = { [weak self] in self?.switcher.imeIsComposing == true }
+        carbon.imeKeyboardActive = { SwitcherPanel.usesIMEKeyboard() }
         eventTap.onInstalled = {
             CodeIdentity.markBound()
             PlyLog.write("⌘Tab ready cdhash=\(CodeIdentity.cdHash.prefix(12))")

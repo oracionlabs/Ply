@@ -35,6 +35,8 @@ final class SettingsStore: ObservableObject {
         static let thumbnailQuality = "thumbnailQuality"
         static let keepLastSearch = "keepLastSearch"
         static let currentSpaceOnly = "currentSpaceOnly"
+        static let clickOutsideCancels = "clickOutsideCancels"
+        static let livePreviewSwitchesSpace = "livePreviewSwitchesSpace"
     }
 
     static let defaultBlacklist = ["com.omnissa", "com.vmware.horizon", "com.sshwing"]
@@ -97,6 +99,8 @@ final class SettingsStore: ObservableObject {
     }
     @Published var keepLastSearch: Bool { didSet { save(keepLastSearch, Keys.keepLastSearch) } }
     @Published var currentSpaceOnly: Bool { didSet { save(currentSpaceOnly, Keys.currentSpaceOnly) } }
+    @Published var clickOutsideCancels: Bool { didSet { save(clickOutsideCancels, Keys.clickOutsideCancels) } }
+    @Published var livePreviewSwitchesSpace: Bool { didSet { save(livePreviewSwitchesSpace, Keys.livePreviewSwitchesSpace) } }
 
     init() {
         let d = UserDefaults.standard
@@ -135,6 +139,8 @@ final class SettingsStore: ObservableObject {
         thumbnailQuality = ThumbnailQuality(rawValue: d.string(forKey: Keys.thumbnailQuality) ?? "") ?? .medium
         keepLastSearch = d.object(forKey: Keys.keepLastSearch) as? Bool ?? true
         currentSpaceOnly = d.object(forKey: Keys.currentSpaceOnly) as? Bool ?? false
+        clickOutsideCancels = d.object(forKey: Keys.clickOutsideCancels) as? Bool ?? true
+        livePreviewSwitchesSpace = d.object(forKey: Keys.livePreviewSwitchesSpace) as? Bool ?? true
         // Prefer native strip+preview; migrate blank/unknown values.
         if let raw = d.string(forKey: Keys.style), let parsed = SwitcherStyle(rawValue: raw) {
             style = parsed
@@ -194,19 +200,47 @@ final class SettingsStore: ObservableObject {
         if hiddenWindows.contains(where: { $0 == idPrefix || $0.hasPrefix(idPrefix + "|") }) {
             return true
         }
-        return hiddenWindows.contains(window.hideKey)
+        if hiddenWindows.contains(window.hideKey) { return true }
+        // Window ids change after the app relaunches; keep the hide by app + title.
+        return hiddenWindows.contains { entry in
+            let parts = entry.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard parts.first?.hasPrefix("id:") == true, parts.count >= 3 else { return false }
+            return parts[1] == window.appName && parts[2].caseInsensitiveCompare(window.title) == .orderedSame
+        }
     }
 
     func hideWindow(_ window: WindowModel) {
-        let key = window.hideRecord
         guard !isWindowHidden(window) else { return }
-        hiddenWindows.append(key)
+        hiddenWindows.append(window.hideRecord)
+        if !hiddenWindows.contains(window.hideKey) {
+            hiddenWindows.append(window.hideKey)
+        }
+    }
+
+    /// One row per hidden window, even when we stored both the id record and the durable app+title key.
+    var listedHiddenWindows: [String] {
+        let records = hiddenWindows.filter { $0.hasPrefix("id:") }
+        let extras = hiddenWindows.filter { entry in
+            guard !entry.hasPrefix("id:") else { return false }
+            let parts = entry.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count >= 3 else { return true }
+            let title = parts[2]
+            return !records.contains { record in
+                let rec = record.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+                return rec.count >= 3 && rec[2].caseInsensitiveCompare(title) == .orderedSame
+            }
+        }
+        return records + extras
     }
 
     func hiddenWindowLabel(_ entry: String) -> String {
         let parts = entry.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
         if parts.first?.hasPrefix("id:") == true, parts.count >= 3 {
             return "\(parts[1]) — \(parts[2])"
+        }
+        if parts.count >= 3 {
+            let app = parts[0].split(separator: ".").last.map(String.init) ?? parts[0]
+            return "\(app) — \(parts[2])"
         }
         return entry
     }
@@ -234,7 +268,17 @@ final class SettingsStore: ObservableObject {
     }
 
     func unhideWindow(_ key: String) {
-        hiddenWindows.removeAll { $0 == key }
+        let title: String? = {
+            let parts = key.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            return parts.count >= 3 ? parts[2] : nil
+        }()
+        hiddenWindows.removeAll { entry in
+            if entry == key { return true }
+            guard let title else { return false }
+            let parts = entry.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count >= 3 else { return false }
+            return parts[2].caseInsensitiveCompare(title) == .orderedSame
+        }
     }
 
     func resetShortcuts() {
@@ -250,6 +294,8 @@ final class SettingsStore: ObservableObject {
         includeOtherSpaces = true
         currentDisplayOnly = false
         currentSpaceOnly = false
+        clickOutsideCancels = true
+        livePreviewSwitchesSpace = true
         livePreview = true
         hoverSelects = true
         hoverRaises = false

@@ -38,10 +38,12 @@ enum Activator {
         }
     }
 
-    static func peek(_ window: WindowModel) {
+    static func peek(_ window: WindowModel, switchSpace: Bool = true) {
         guard Permissions.accessibilityTrusted else { return }
-        if window.minimized { return }
-        if window.onOtherSpace || window.fullscreen || !SpaceSwitcher.isOnCurrentSpace(window.windowID) {
+        if window.minimized {
+            deminimize(window)
+        }
+        if switchSpace, window.onOtherSpace || window.fullscreen || !SpaceSwitcher.isOnCurrentSpace(window.windowID) {
             SpaceSwitcher.moveToSpace(of: window)
         }
         raise(window)

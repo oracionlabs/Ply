@@ -5,7 +5,7 @@ Free Mac window switcher from [OracionLabs](https://oracionlabs.com).
 **Product:** https://oracionlabs.com/ply/  
 **Releases:** https://github.com/oracionlabs/Ply/releases
 
-Hold ⌘Tab to cycle **windows** (not just apps), with a Mac-style icon strip and a large preview underneath. Browser profile names show on chips, including Safari. Search stays visible and accepts IME. F toggles fullscreen, X hides a window from Ply. `[` and `]` toggle current Space and current display. Group by app, dual monitors, other Spaces, Stage Manager. No telemetry.
+Hold ⌘Tab to cycle **windows** (not just apps), with a Mac-style icon strip and a large preview underneath. Browser profile names show on chips, including Safari and Edge. Search stays visible and accepts IME. F toggles fullscreen, X hides a window from Ply. `[` and `]` toggle current Space and current display. Group by app, dual monitors, other Spaces, Stage Manager. No telemetry.
 
 Clean-room OracionLabs app. Inspired by AltTab-style switching — not a fork and not affiliated with that project.
 

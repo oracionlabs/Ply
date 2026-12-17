@@ -19,6 +19,7 @@ final class HotkeyTap: @unchecked Sendable {
     var shouldPassTyping: (() -> Bool)?
     var searchIsEmpty: (() -> Bool)?
     var imeIsComposing: (() -> Bool)?
+    var imeKeyboardActive: (() -> Bool)?
 
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
@@ -261,8 +262,12 @@ final class HotkeyTap: @unchecked Sendable {
             }
 
             let composing = imeIsComposing?() == true
+            let imeKeys = imeKeyboardActive?() == true
             let passTyping = shouldPassTyping?() == true
             if sessionActive, !shift, Self.isSessionAction(keycode), searchIsEmpty?() != false, !composing {
+                if imeKeys, Self.isLetterAction(keycode) {
+                    return Unmanaged.passUnretained(event)
+                }
                 let action = onSessionKey
                 DispatchQueue.main.async { action?(UInt16(keycode), false) }
                 return nil
@@ -287,10 +292,17 @@ final class HotkeyTap: @unchecked Sendable {
     }
 
     static func isSessionAction(_ keycode: CGKeyCode) -> Bool {
+        if isLetterAction(keycode) { return true }
         switch keycode {
-        case 13, 12, 46, 4, 3, 7: return true // W Q M H F X
         case 18, 19, 20, 21, 23, 22, 26, 28, 25: return true // 1-9
         default: return isNavKey(keycode) || isFilterKey(keycode)
+        }
+    }
+
+    static func isLetterAction(_ keycode: CGKeyCode) -> Bool {
+        switch keycode {
+        case 13, 12, 46, 4, 3, 7: return true // W Q M H F X
+        default: return false
         }
     }
 

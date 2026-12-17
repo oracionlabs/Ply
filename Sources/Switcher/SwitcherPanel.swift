@@ -215,8 +215,12 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
     }
 
     static func usesCompositionInput() -> Bool {
-        if imeIsComposingSource() { return true }
-        return false
+        imeIsComposingSource()
+    }
+
+    /// Letter shortcuts stay available on a CJK keyboard until marked text appears.
+    static func usesIMEKeyboard() -> Bool {
+        imeIsComposingSource()
     }
 
     private static func imeIsComposingSource() -> Bool {

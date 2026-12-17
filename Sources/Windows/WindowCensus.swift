@@ -78,7 +78,8 @@ enum WindowCensus {
                 }
             }
 
-            let rawTitle = entry[kCGWindowName as String] as? String ?? ""
+            let rawTitle = (entry[kCGWindowName as String] as? String ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             let owner = entry[kCGWindowOwnerName as String] as? String ?? app.localizedName ?? "App"
             if shouldSkip(title: rawTitle, owner: owner, frame: frame, bundleID: app.bundleIdentifier) {
                 continue
@@ -333,7 +334,7 @@ enum WindowCensus {
         let ta = normalizedTitle(a.title, appName: a.appName)
         let tb = normalizedTitle(b.title, appName: b.appName)
         // Chrome emits a short overlay/titlebar CG window for the same real window.
-        if framesOverlap(a.frame, b.frame), min(a.frame.height, b.frame.height) < 140 {
+        if framesOverlap(a.frame, b.frame), min(a.frame.height, b.frame.height) < 180 {
             return true
         }
 
@@ -350,6 +351,8 @@ enum WindowCensus {
 
         // Two real AX windows are different Chrome/profile windows, even if both say “New Tab”.
         if distinctAX, !aGeneric, !bGeneric { return false }
+        // Mini players and secondary palettes overlap the main window without being CG twins.
+        if distinctAX, !similarSize(a.frame, b.frame) { return false }
 
         // Same title is not enough on its own: profiles can share a tab title.
         if !ta.isEmpty, ta == tb, framesLikelySameWindow(a.frame, b.frame), (aGeneric || bGeneric || !distinctAX) {
@@ -359,8 +362,9 @@ enum WindowCensus {
         }
 
         // Overlapping frames: untitled twin, or app-name placeholder next to the real title.
+        // Different-sized palettes (Music mini player) overlap the main window without being twins.
         if framesOverlap(a.frame, b.frame) {
-            if aGeneric || bGeneric { return true }
+            if (aGeneric || bGeneric), similarSize(a.frame, b.frame) { return true }
             if similarSize(a.frame, b.frame), !distinctAX { return true }
         }
 

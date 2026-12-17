@@ -15,6 +15,7 @@ final class CarbonHotkeys {
     var shouldPassTyping: (() -> Bool)?
     var searchIsEmpty: (() -> Bool)?
     var imeIsComposing: (() -> Bool)?
+    var imeKeyboardActive: (() -> Bool)?
 
     private var handlerRef: EventHandlerRef?
     private var hotKeyAll: EventHotKeyRef?
@@ -151,12 +152,14 @@ final class CarbonHotkeys {
             if event.type == .keyDown {
                 let code = event.keyCode
                 let composing = self?.imeIsComposing?() == true
+                let imeKeys = self?.imeKeyboardActive?() == true
                 let empty = self?.searchIsEmpty?() != false
+                let letterOnIME = imeKeys && HotkeyTap.isLetterAction(CGKeyCode(code))
                 if code == 53 || code == self?.fallback.keyCode || code == self?.withinAppKey
                     || code == 36 || code == 76
                     || HotkeyTap.isNavKey(CGKeyCode(code))
                     || HotkeyTap.isFilterKey(CGKeyCode(code))
-                    || (!composing && empty && !event.modifierFlags.contains(.shift)
+                    || (!composing && empty && !letterOnIME && !event.modifierFlags.contains(.shift)
                         && HotkeyTap.isSessionAction(CGKeyCode(code))) {
                     return nil
                 }
@@ -221,10 +224,14 @@ final class CarbonHotkeys {
                 return
             }
             let composing = imeIsComposing?() == true
+            let imeKeys = imeKeyboardActive?() == true
             if !event.modifierFlags.contains(.shift),
                HotkeyTap.isSessionAction(CGKeyCode(event.keyCode)),
                searchIsEmpty?() != false,
                !composing {
+                if imeKeys, HotkeyTap.isLetterAction(CGKeyCode(event.keyCode)) {
+                    return
+                }
                 onSessionKey?(event.keyCode, false)
                 return
             }

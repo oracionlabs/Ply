@@ -23,6 +23,16 @@ enum WindowProbe {
                 "probe-safari id=\(window.windowID) profile=\(window.profileName ?? "-") app=\(window.appName) names=\(names) min=\(window.minimized) space=\(window.onOtherSpace) “\(window.title)”"
             )
         }
+        for window in windows where (window.bundleID ?? "").localizedCaseInsensitiveContains("music")
+            || window.appName.localizedCaseInsensitiveContains("Music") {
+            var axID: CGWindowID = 0
+            if let ax = WindowCensus.resolveAXWindow(for: window) {
+                _ = PlyAXUIElementGetWindow(ax, &axID)
+            }
+            PlyLog.write(
+                "probe-music id=\(window.windowID) ax=\(axID) min=\(window.minimized) space=\(window.onOtherSpace) “\(window.title)” frame=\(Int(window.frame.width))x\(Int(window.frame.height))@\(Int(window.frame.minX)),\(Int(window.frame.minY))"
+            )
+        }
         for window in windows where BrowserProfile.isChromium(bundleID: window.bundleID) || window.appName.localizedCaseInsensitiveContains("Chrome") {
             var axID: CGWindowID = 0
             let ax = WindowCensus.resolveAXWindow(for: window)

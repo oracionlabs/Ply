@@ -397,6 +397,11 @@ struct SettingsView: View {
                     settingLabel("Raise window while Tab-cycling", "Preview the target as you press Tab")
                 }
                 Divider().opacity(0.4)
+                Toggle(isOn: $store.livePreviewSwitchesSpace) {
+                    settingLabel("Switch Space while previewing", "Hop to the target Space as you Tab. Turn off to hop only when you commit")
+                }
+                .disabled(!store.livePreview)
+                Divider().opacity(0.4)
                 Toggle(isOn: $store.holdDelay) {
                     settingLabel("Hold delay", "Wait a beat before showing the switcher, so a quick tap stays quiet")
                 }
@@ -456,6 +461,10 @@ struct SettingsView: View {
                 Divider().opacity(0.4)
                 Toggle(isOn: $store.midClickClose) {
                     settingLabel("Middle-click closes", "Close a window from its tile")
+                }
+                Divider().opacity(0.4)
+                Toggle(isOn: $store.clickOutsideCancels) {
+                    settingLabel("Click outside cancels", "A click off the switcher ends the session without switching")
                 }
             }
 
@@ -641,7 +650,7 @@ struct SettingsView: View {
                         .padding(.vertical, 8)
                 } else {
                     VStack(spacing: 0) {
-                        ForEach(Array(store.hiddenWindows.enumerated()), id: \.element) { index, entry in
+                        ForEach(Array(store.listedHiddenWindows.enumerated()), id: \.element) { index, entry in
                             HStack {
                                 Image(systemName: "macwindow")
                                     .foregroundStyle(.secondary)
@@ -659,7 +668,7 @@ struct SettingsView: View {
                                 .help("Show again")
                             }
                             .padding(.vertical, 8)
-                            if index < store.hiddenWindows.count - 1 {
+                            if index < store.listedHiddenWindows.count - 1 {
                                 Divider().opacity(0.35)
                             }
                         }
