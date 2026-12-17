@@ -12,12 +12,12 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .general: return "General"
-        case .appearance: return "Appearance"
-        case .behavior: return "Behavior"
-        case .blacklist: return "Blacklist"
-        case .permissions: return "Permissions"
-        case .about: return "About"
+        case .general: return L10n.t("General")
+        case .appearance: return L10n.t("Appearance")
+        case .behavior: return L10n.t("Behavior")
+        case .blacklist: return L10n.t("Blacklist")
+        case .permissions: return L10n.t("Permissions")
+        case .about: return L10n.t("About")
         }
     }
 
@@ -84,7 +84,7 @@ struct SettingsView: View {
         .navigationTitle(pane.title)
         .frame(minWidth: 720, minHeight: 520)
         .onAppear(perform: refresh)
-        .onReceive(Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()) { _ in
+        .onReceive(Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()) { _ in
             refresh()
         }
     }
@@ -112,7 +112,7 @@ struct SettingsView: View {
 
                 Spacer()
 
-                Button("Test Switcher") { onTest() }
+                Button(L10n.t("Test Switcher")) { onTest() }
                     .buttonStyle(.borderedProminent)
                     .tint(Color(nsColor: Brand.primary))
                     .controlSize(.large)
@@ -159,18 +159,18 @@ struct SettingsView: View {
 
     private var statusSummary: String {
         if cmdTab && axOn && scOn {
-            return "All systems ready"
+            return L10n.t("All systems ready")
         }
         if !cmdTab {
-            return "⌘Tab takeover needs Input Monitoring"
+            return L10n.t("⌘Tab takeover needs Input Monitoring")
         }
         if !axOn {
-            return "Window focus needs Accessibility"
+            return L10n.t("Window focus needs Accessibility")
         }
         if !scOn {
-            return "Thumbnails need Screen Recording"
+            return L10n.t("Thumbnails need Screen Recording")
         }
-        return "Check permissions"
+        return L10n.t("Check permissions")
     }
 
     private func statusChip(title: String, ok: Bool, detail: String) -> some View {
@@ -179,9 +179,9 @@ struct SettingsView: View {
                 .fill(ok ? Color.green : Color.orange)
                 .frame(width: 7, height: 7)
             VStack(alignment: .leading, spacing: 0) {
-                Text(title)
+                Text(L10n.t(title))
                     .font(.caption.weight(.semibold))
-                Text(detail)
+                Text(L10n.t(detail))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -225,7 +225,7 @@ struct SettingsView: View {
 
             settingsCard(title: "Shortcuts", subtitle: "Hold the modifier, tap the key to cycle, release to focus. Click a chord to record a new one.") {
                 Toggle(isOn: $store.enableCmdTab) {
-                    settingLabel("\(store.takeoverChord.display) takeover", "Replaces the system app switcher when this chord uses ⌘Tab; otherwise Ply listens for this chord")
+                    settingLabel(L10n.t("%@ takeover", store.takeoverChord.display), "Replaces the system app switcher when this chord uses ⌘Tab; otherwise Ply listens for this chord")
                 }
                 .onChange(of: store.enableCmdTab) { _, _ in onRestartHotkeys() }
 
@@ -242,7 +242,7 @@ struct SettingsView: View {
                 Divider().opacity(0.4)
 
                 Toggle(isOn: $store.enableOptionTab) {
-                    settingLabel("\(store.fallbackChord.display) fallback", "Works even when Input Monitoring is off")
+                    settingLabel(L10n.t("%@ fallback", store.fallbackChord.display), "Works even when Input Monitoring is off")
                 }
                 .onChange(of: store.enableOptionTab) { _, _ in onRestartHotkeys() }
 
@@ -269,7 +269,7 @@ struct SettingsView: View {
                 Divider().opacity(0.4)
 
                 HStack {
-                    Button("Reset shortcuts") {
+                    Button(L10n.t("Reset shortcuts")) {
                         store.resetShortcuts()
                         onRestartHotkeys()
                     }
@@ -278,8 +278,8 @@ struct SettingsView: View {
 
                 Divider().opacity(0.4)
 
-                LabeledContent("Default filter") {
-                    Picker("", selection: $store.defaultFilter) {
+                LabeledContent(L10n.t("Default filter")) {
+                    Picker(L10n.t(""), selection: $store.defaultFilter) {
                         ForEach(DefaultFilter.allCases) { Text($0.title).tag($0) }
                     }
                     .labelsHidden()
@@ -292,10 +292,10 @@ struct SettingsView: View {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
-                        Text("\(store.takeoverChord.display) isn’t installed yet.")
+                        Text(L10n.t("%@ isn’t installed yet.", store.takeoverChord.display))
                             .font(.subheadline)
                         Spacer()
-                        Button("Fix ⌘Tab…") { onFixCmdTab() }
+                        Button(L10n.t("Fix ⌘Tab…")) { onFixCmdTab() }
                     }
                 }
             }
@@ -320,7 +320,7 @@ struct SettingsView: View {
     private var appearancePane: some View {
         VStack(alignment: .leading, spacing: 16) {
             settingsCard(title: "Switcher style", subtitle: "How tiles look when you hold ⌘Tab.") {
-                Picker("Style", selection: $store.style) {
+                Picker(L10n.t("Style"), selection: $store.style) {
                     ForEach(SwitcherStyle.allCases) { style in
                         Text(style.title).tag(style)
                     }
@@ -330,16 +330,16 @@ struct SettingsView: View {
                 Divider().opacity(0.4)
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Tile size")
+                    Text(L10n.t("Tile size"))
                         .font(.subheadline.weight(.medium))
-                    Picker("Tile size", selection: $store.tileSize) {
+                    Picker(L10n.t("Tile size"), selection: $store.tileSize) {
                         ForEach(TileSizePreset.allCases) { size in
                             Text(size.title).tag(size)
                         }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    Text("Remembered per display layout.")
+                    Text(L10n.t("Remembered per display layout."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -355,16 +355,16 @@ struct SettingsView: View {
                 }
                 Divider().opacity(0.4)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Thumbnail quality")
+                    Text(L10n.t("Thumbnail quality"))
                         .font(.subheadline.weight(.medium))
-                    Picker("Thumbnail quality", selection: $store.thumbnailQuality) {
+                    Picker(L10n.t("Thumbnail quality"), selection: $store.thumbnailQuality) {
                         ForEach(ThumbnailQuality.allCases) { quality in
                             Text(quality.title).tag(quality)
                         }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    Text("Fast is lighter while cycling. Sharp uses a larger capture.")
+                    Text(L10n.t("Fast is lighter while cycling. Sharp uses a larger capture."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -383,11 +383,11 @@ struct SettingsView: View {
                     settingLabel("Raise window on hover", "Bring the hovered app forward while switching")
                 }
                 .disabled(!store.hoverSelects)
-                Text("Leave raise-on-hover off if you only want the highlight to move.")
+                Text(L10n.t("Leave raise-on-hover off if you only want the highlight to move."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if !store.hoverSelects {
-                    Text("Hover select is off. Tiles highlight when you Tab or click.")
+                    Text(L10n.t("Hover select is off. Tiles highlight when you Tab or click."))
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
@@ -408,7 +408,7 @@ struct SettingsView: View {
                 }
                 if store.holdDelay {
                     HStack {
-                        Text("Delay")
+                        Text(L10n.t("Delay"))
                         Slider(
                             value: Binding(
                                 get: { Double(store.holdDelayMs) },
@@ -417,7 +417,7 @@ struct SettingsView: View {
                             in: 40...400,
                             step: 20
                         )
-                        Text("\(store.holdDelayMs) ms")
+                        Text(L10n.t("%d ms", store.holdDelayMs))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .frame(width: 56, alignment: .trailing)
@@ -474,7 +474,7 @@ struct SettingsView: View {
                 subtitle: "These apps stay one tile per window even when Group windows by app is on."
             ) {
                 if store.ungroupApps.isEmpty {
-                    Text("No ungrouped apps.")
+                    Text(L10n.t("No ungrouped apps."))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 8)
@@ -510,7 +510,7 @@ struct SettingsView: View {
                             store.addUngroupApp(ungroupDraft)
                             ungroupDraft = ""
                         }
-                    Button("Add") {
+                    Button(L10n.t("Add")) {
                         store.addUngroupApp(ungroupDraft)
                         ungroupDraft = ""
                     }
@@ -523,7 +523,7 @@ struct SettingsView: View {
                 subtitle: "When one of these apps is frontmost, Ply leaves the macOS switcher alone. ⌥Tab still opens Ply."
             ) {
                 if store.cmdTabExceptions.isEmpty {
-                    Text("No exceptions.")
+                    Text(L10n.t("No exceptions."))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 8)
@@ -543,7 +543,7 @@ struct SettingsView: View {
                                         .foregroundStyle(.red.opacity(0.85))
                                 }
                                 .buttonStyle(.plain)
-                                .help("Remove")
+                                .help(L10n.t("Remove"))
                             }
                             .padding(.vertical, 8)
                             if index < store.cmdTabExceptions.count - 1 {
@@ -559,7 +559,7 @@ struct SettingsView: View {
                     TextField("com.example.app or prefix", text: $exceptionDraft)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(addException)
-                    Button("Add") { addException() }
+                    Button(L10n.t("Add")) { addException() }
                         .disabled(exceptionDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
@@ -573,7 +573,7 @@ struct SettingsView: View {
                 subtitle: "Bundle IDs or prefixes to keep out of the switcher. Horizon and SSHwing ship as defaults."
             ) {
                 if store.blacklist.isEmpty {
-                    Text("No blacklisted apps.")
+                    Text(L10n.t("No blacklisted apps."))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 8)
@@ -593,7 +593,7 @@ struct SettingsView: View {
                                         .foregroundStyle(.red.opacity(0.85))
                                 }
                                 .buttonStyle(.plain)
-                                .help("Remove")
+                                .help(L10n.t("Remove"))
                             }
                             .padding(.vertical, 8)
                             if index < store.blacklist.count - 1 {
@@ -609,16 +609,16 @@ struct SettingsView: View {
                     TextField("com.example.app or prefix", text: $blacklistDraft)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(addBlacklist)
-                    Button("Add") { addBlacklist() }
+                    Button(L10n.t("Add")) { addBlacklist() }
                         .disabled(blacklistDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
 
                 Divider().opacity(0.4)
 
-                Text("Add a running app")
+                Text(L10n.t("Add a running app"))
                     .font(.subheadline.weight(.medium))
                 if runningApps.isEmpty {
-                    Text("No regular apps are running.")
+                    Text(L10n.t("No regular apps are running."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
@@ -629,13 +629,13 @@ struct SettingsView: View {
                             Text(app.bundleID)
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
-                            Button("Hide") { store.addBlacklist(app.bundleID) }
+                            Button(L10n.t("Hide")) { store.addBlacklist(app.bundleID) }
                                 .disabled(store.isBlacklisted(bundleID: app.bundleID))
                         }
                     }
                 }
 
-                Button("Restore default noisy apps") {
+                Button(L10n.t("Restore default noisy apps")) {
                     store.restoreDefaultBlacklist()
                 }
             }
@@ -645,7 +645,7 @@ struct SettingsView: View {
                 subtitle: "Windows you hid from the switcher with X or Hide from Ply. Other windows of the same app still appear."
             ) {
                 if store.hiddenWindows.isEmpty {
-                    Text("No hidden windows.")
+                    Text(L10n.t("No hidden windows."))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 8)
@@ -666,7 +666,7 @@ struct SettingsView: View {
                                         .foregroundStyle(.red.opacity(0.85))
                                 }
                                 .buttonStyle(.plain)
-                                .help("Show again")
+                                .help(L10n.t("Show again"))
                             }
                             .padding(.vertical, 8)
                             if index < store.listedHiddenWindows.count - 1 {
@@ -719,9 +719,9 @@ struct SettingsView: View {
             if !cmdTab {
                 settingsCard(title: "⌘Tab", subtitle: nil) {
                     HStack {
-                        Text("Event tap isn’t live yet.")
+                        Text(L10n.t("Event tap isn’t live yet."))
                         Spacer()
-                        Button("Fix ⌘Tab…") { onFixCmdTab() }
+                        Button(L10n.t("Fix ⌘Tab…")) { onFixCmdTab() }
                             .buttonStyle(.borderedProminent)
                     }
                 }
@@ -732,30 +732,30 @@ struct SettingsView: View {
     private var aboutPane: some View {
         VStack(alignment: .leading, spacing: 16) {
             settingsCard(title: Brand.name, subtitle: Brand.productLine) {
-                LabeledContent("Version") {
+                LabeledContent(L10n.t("Version")) {
                     Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
                         .foregroundStyle(.secondary)
                 }
                 Divider().opacity(0.35)
-                LabeledContent("Build") {
+                LabeledContent(L10n.t("Build")) {
                     Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—")
                         .foregroundStyle(.secondary)
                 }
                 Divider().opacity(0.35)
-                LabeledContent("Privacy") {
-                    Text("No telemetry")
+                LabeledContent(L10n.t("Privacy")) {
+                    Text(L10n.t("No telemetry"))
                         .foregroundStyle(.secondary)
                 }
                 Divider().opacity(0.35)
-                LabeledContent("Updates") {
-                    Text("Homebrew cask")
+                LabeledContent(L10n.t("Updates")) {
+                    Text(L10n.t("Homebrew cask or zip from the product page"))
                         .foregroundStyle(.secondary)
                 }
             }
 
             settingsCard(title: "Reset", subtitle: "Restore switcher appearance, shortcuts, filters, and blacklist defaults. Onboarding and hidden-window records stay.") {
                 HStack {
-                    Button("Reset switcher settings") {
+                    Button(L10n.t("Reset switcher settings")) {
                         store.resetSwitcherPrefs()
                         onRestartHotkeys()
                     }
@@ -764,7 +764,7 @@ struct SettingsView: View {
             }
 
             settingsCard(title: Brand.company, subtitle: nil) {
-                Text("\(Brand.name) is a clean-room \(Brand.company) window switcher. Free forever — inspired by AltTab’s UX, not a fork.")
+                Text(L10n.t("%@ is a clean-room %@ window switcher. Free forever — inspired by AltTab’s UX, not a fork.", Brand.name, Brand.company))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -783,10 +783,10 @@ struct SettingsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(L10n.t(title))
                     .font(.headline)
                 if let subtitle {
-                    Text(subtitle)
+                    Text(L10n.t(subtitle))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -810,8 +810,8 @@ struct SettingsView: View {
 
     private func settingLabel(_ title: String, _ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-            Text(detail)
+            Text(L10n.t(title))
+            Text(L10n.t(detail))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -819,10 +819,10 @@ struct SettingsView: View {
 
     private func tipRow(_ key: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(key)
+            Text(L10n.t(key))
                 .font(.subheadline.weight(.medium))
                 .frame(width: 140, alignment: .leading)
-            Text(value)
+            Text(L10n.t(value))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Spacer()
@@ -843,9 +843,9 @@ struct SettingsView: View {
                 .frame(width: 28)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(L10n.t(title))
                     .font(.body.weight(.semibold))
-                Text(detail)
+                Text(L10n.t(detail))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -853,15 +853,15 @@ struct SettingsView: View {
             Spacer()
 
             if ok {
-                Text("On")
+                Text(L10n.t("On"))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .background(Capsule().fill(Color.primary.opacity(0.06)))
             } else {
-                Button("Enable") { enable() }
-                Button("Open Settings") { open() }
+                Button(L10n.t("Enable")) { enable() }
+                Button(L10n.t("Open Settings")) { open() }
             }
         }
         .padding(.vertical, 4)

@@ -1,0 +1,3 @@
+"NSAccessibilityUsageDescription" = "O Ply da OracionLabs usa Acessibilidade para trazer à frente a janela escolhida.";
+"NSAppleEventsUsageDescription" = "O Ply da OracionLabs usa Automação para mostrar janelas do Música, incluindo o mini player, quando a Acessibilidade não as vê.";
+"NSScreenCaptureUsageDescription" = "O Ply da OracionLabs usa Gravação de Tela só para miniaturas de prévia enquanto o alternador está aberto.";

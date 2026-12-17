@@ -25,7 +25,7 @@ struct OnboardingView: View {
                 }
             }
 
-            Text("Hold \(store.takeoverChord.display) to jump between windows — not just apps. Free forever, no account, no tracking.")
+            Text(L10n.t("Hold %@ to jump between windows — not just apps. Free forever, no account, no tracking.", store.takeoverChord.display))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -33,7 +33,7 @@ struct OnboardingView: View {
                 permissionRow(
                     "Input Monitoring",
                     ok: Permissions.listenEventAllowed,
-                    detail: "Required for \(store.takeoverChord.display)"
+                    detail: L10n.t("Required for %@", store.takeoverChord.display)
                 ) {
                     Permissions.requestListenEvent()
                     Permissions.openListenEventSettings()
@@ -56,7 +56,7 @@ struct OnboardingView: View {
                 }
             }
 
-            Text("After enabling a permission, use Relaunch \(Brand.name) from the menu bar.")
+            Text(L10n.t("After enabling a permission, use Relaunch %@ from the menu bar.", Brand.name))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -67,7 +67,7 @@ struct OnboardingView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.tertiary)
                 Spacer()
-                Button("Continue") { onDone() }
+                Button(L10n.t("Continue")) { onDone() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
                     .tint(Color(nsColor: Brand.primary))
@@ -82,12 +82,12 @@ struct OnboardingView: View {
             Image(systemName: ok ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(ok ? Color(nsColor: Brand.primary) : .secondary)
             VStack(alignment: .leading) {
-                Text(title).fontWeight(.semibold)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(L10n.t(title)).fontWeight(.semibold)
+                Text(L10n.t(detail)).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             if !ok {
-                Button("Enable", action: action)
+                Button(L10n.t("Enable"), action: action)
             }
         }
         .padding(10)

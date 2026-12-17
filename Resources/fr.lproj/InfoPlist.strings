@@ -1,0 +1,3 @@
+"NSAccessibilityUsageDescription" = "Ply d’OracionLabs utilise Accessibilité pour mettre au premier plan la fenêtre choisie.";
+"NSAppleEventsUsageDescription" = "Ply d’OracionLabs utilise Automatisation pour afficher les fenêtres Musique, y compris le mini-lecteur, quand Accessibilité ne les voit pas.";
+"NSScreenCaptureUsageDescription" = "Ply d’OracionLabs utilise l’enregistrement de l’écran uniquement pour les aperçus tant que le sélecteur est ouvert.";

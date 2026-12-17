@@ -50,10 +50,10 @@ struct WindowModel: Identifiable, Hashable {
 
     var badgeText: String? {
         var parts: [String] = []
-        if minimized { parts.append("Minimized") }
-        if hidden { parts.append("Hidden") }
-        if fullscreen { parts.append("Fullscreen") }
-        if onOtherSpace { parts.append("Space") }
+        if minimized { parts.append(L10n.t("Minimized")) }
+        if hidden { parts.append(L10n.t("Hidden")) }
+        if fullscreen { parts.append(L10n.t("Fullscreen")) }
+        if onOtherSpace { parts.append(L10n.t("Space")) }
         if let screenName, NSScreen.screens.count > 1 { parts.append(screenName) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -78,10 +78,10 @@ enum SwitcherStyle: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .native: return "Mac strip + preview"
-        case .thumbnails: return "Thumbnails"
-        case .icons: return "Icons"
-        case .list: return "Title list"
+        case .native: return L10n.t("Mac strip + preview")
+        case .thumbnails: return L10n.t("Thumbnails")
+        case .icons: return L10n.t("Icons")
+        case .list: return L10n.t("Title list")
         }
     }
 }
@@ -95,9 +95,9 @@ enum TileSizePreset: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .small: return "Small"
-        case .medium: return "Medium"
-        case .large: return "Large"
+        case .small: return L10n.t("Small")
+        case .medium: return L10n.t("Medium")
+        case .large: return L10n.t("Large")
         }
     }
 
@@ -127,9 +127,9 @@ enum DefaultFilter: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .allWindows: return "All windows"
-        case .currentDisplay: return "Current display"
-        case .frontApp: return "Front app only"
+        case .allWindows: return L10n.t("All windows")
+        case .currentDisplay: return L10n.t("Current display")
+        case .frontApp: return L10n.t("Front app only")
         }
     }
 }
@@ -143,9 +143,9 @@ enum ThumbnailQuality: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .low: return "Fast"
-        case .medium: return "Balanced"
-        case .high: return "Sharp"
+        case .low: return L10n.t("Fast")
+        case .medium: return L10n.t("Balanced")
+        case .high: return L10n.t("Sharp")
         }
     }
 

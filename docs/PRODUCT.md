@@ -9,7 +9,7 @@ utility inspired by AltTab-style UX — not a fork, not affiliated.
 ## Offer
 
 - **Price:** Free forever (personal and commercial use)
-- **Platform:** macOS 15+ Apple silicon
+- **Platform:** macOS 15+ Apple silicon and Intel
 - **Distribution:** Zip from https://oracionlabs.com/ply/
 - **Privacy:** No telemetry, no account, switching does not call the network
 

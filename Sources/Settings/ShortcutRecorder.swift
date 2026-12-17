@@ -12,13 +12,13 @@ struct ShortcutRecorder: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(detail)
+                Text(L10n.t(title))
+                Text(L10n.t(detail))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button(recording ? "Press keys…" : chord.display) {
+            Button(recording ? L10n.t("Press keys…") : chord.display) {
                 startRecording()
             }
             .buttonStyle(.bordered)
@@ -59,13 +59,13 @@ struct KeyRecorder: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(detail)
+                Text(L10n.t(title))
+                Text(L10n.t(detail))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button(recording ? "Press a key…" : HotkeyChord.keyName(keyCode)) {
+            Button(recording ? L10n.t("Press a key…") : HotkeyChord.keyName(keyCode)) {
                 recording = true
                 onRecording(true)
             }

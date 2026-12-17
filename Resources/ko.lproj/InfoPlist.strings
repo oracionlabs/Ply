@@ -1,0 +1,3 @@
+"NSAccessibilityUsageDescription" = "OracionLabs의 Ply는 선택한 윈도우를 앞으로 가져오기 위해 손쉬운 사용을 사용합니다.";
+"NSAppleEventsUsageDescription" = "OracionLabs의 Ply는 손쉬운 사용으로 보이지 않는 음악 윈도우(미니 플레이어 포함)를 올리기 위해 자동화를 사용합니다.";
+"NSScreenCaptureUsageDescription" = "OracionLabs의 Ply는 전환기가 열려 있는 동안 윈도우 미리보기에만 화면 기록을 사용합니다.";

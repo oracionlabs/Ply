@@ -1,0 +1,3 @@
+"NSAccessibilityUsageDescription" = "Ply by OracionLabs uses Accessibility to raise the exact window you select.";
+"NSAppleEventsUsageDescription" = "Ply by OracionLabs uses Automation to raise Music windows, including Mini Player, when Accessibility cannot see them.";
+"NSScreenCaptureUsageDescription" = "Ply by OracionLabs uses Screen Recording only for live window preview thumbnails while the switcher is open.";

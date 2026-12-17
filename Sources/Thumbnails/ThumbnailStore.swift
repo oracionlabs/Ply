@@ -5,12 +5,21 @@ import ScreenCaptureKit
 
 final class ThumbnailStore {
     private var cache: [CGWindowID: NSImage] = [:]
+    private var cacheBytes: [CGWindowID: Int] = [:]
+    private var recent: [CGWindowID] = []
+    private var icons: [String: NSImage] = [:]
     /// Capture finished with no usable frame — show app icon, never leave “Loading…”.
     private var failed: Set<CGWindowID> = []
     private var inflight: Set<CGWindowID> = []
     private var queue: [(CGWindowID, CGSize, pid_t)] = []
     private var activeCaptures = 0
-    private let maxConcurrent = 3
+    private let maxConcurrent = 2
+    private let sessionImageCap = 16
+    private let sessionByteCap = 24 * 1024 * 1024
+    private let idleImageCap = 6
+    private let idleByteCap = 8 * 1024 * 1024
+    private let iconCap = 32
+    private var liveIDs: Set<CGWindowID> = []
     private var shareableContent: SCShareableContent?
     private var contentFetchedAt: Date?
     private var didWarnScreenCapture = false
@@ -26,7 +35,9 @@ final class ThumbnailStore {
     }
 
     func thumbnail(for window: WindowModel) -> NSImage? {
-        cache[window.windowID]
+        guard let image = cache[window.windowID] else { return nil }
+        touch(window.windowID)
+        return image
     }
 
     /// True only while a capture is queued or running — otherwise tiles should show icon, not Loading.
@@ -45,7 +56,8 @@ final class ThumbnailStore {
         }
 
         let now = Date()
-        for window in ordered.prefix(24) {
+        liveIDs = Set(ordered.map(\.windowID))
+        for window in ordered.prefix(sessionImageCap) {
             let age = capturedAt[window.windowID].map { now.timeIntervalSince($0) }
             let limit = window.windowID == prioritize ? 1.0 : staleAfter
             let stale = age.map { $0 > limit } ?? true
@@ -56,6 +68,7 @@ final class ThumbnailStore {
                 force: stale
             )
         }
+        trim(keeping: Set(ordered.map(\.windowID)), imageCap: sessionImageCap, byteCap: sessionByteCap)
         pump()
     }
 
@@ -66,7 +79,54 @@ final class ThumbnailStore {
         activeCaptures = 0
         shareableContent = nil
         contentFetchedAt = nil
-        // Keep cache + failed so the next ⌘Tab opens with previews already filled.
+    }
+
+    /// Drop closed windows and keep a small recent set so the next ⌘Tab stays light.
+    func settle(live: Set<CGWindowID>) {
+        trim(keeping: live, imageCap: idleImageCap, byteCap: idleByteCap)
+        failed = failed.intersection(live)
+        PlyLog.write("thumbnail cache \(cache.count) images \(cachedBytes / 1024)KB icons \(icons.count)")
+    }
+
+    private var cachedBytes: Int {
+        cacheBytes.values.reduce(0, +)
+    }
+
+    private func touch(_ id: CGWindowID) {
+        recent.removeAll { $0 == id }
+        recent.append(id)
+    }
+
+    private func store(_ image: NSImage, for id: CGWindowID) {
+        cache[id] = image
+        cacheBytes[id] = Self.byteCost(image)
+        capturedAt[id] = Date()
+        touch(id)
+    }
+
+    private func drop(_ id: CGWindowID) {
+        cache.removeValue(forKey: id)
+        cacheBytes.removeValue(forKey: id)
+        capturedAt.removeValue(forKey: id)
+        recent.removeAll { $0 == id }
+    }
+
+    private func trim(keeping live: Set<CGWindowID>, imageCap: Int, byteCap: Int) {
+        for id in Array(cache.keys) where !live.contains(id) {
+            drop(id)
+        }
+        recent.removeAll { cache[$0] == nil }
+        while cache.count > imageCap || cachedBytes > byteCap {
+            guard let oldest = recent.first else { break }
+            drop(oldest)
+        }
+    }
+
+    private static func byteCost(_ image: NSImage) -> Int {
+        if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            return max(cg.bytesPerRow * cg.height, 1)
+        }
+        return max(Int(image.size.width * image.size.height * 4), 1)
     }
 
     private func enqueue(windowID: CGWindowID, pointSize: CGSize, pid: pid_t, force: Bool) {
@@ -93,8 +153,7 @@ final class ThumbnailStore {
                     self.inflight.remove(windowID)
                     self.activeCaptures = max(0, self.activeCaptures - 1)
                     if let image {
-                        self.cache[windowID] = image
-                        self.capturedAt[windowID] = Date()
+                        self.store(image, for: windowID)
                         self.failed.remove(windowID)
                         self.lastCaptureWorked = true
                         self.needsScreenRecordingFix = false
@@ -102,6 +161,7 @@ final class ThumbnailStore {
                         self.failed.insert(windowID)
                         self.noteCaptureDeniedQuietly()
                     }
+                    self.trim(keeping: self.liveIDs, imageCap: self.sessionImageCap, byteCap: self.sessionByteCap)
                     NotificationCenter.default.post(
                         name: .plyThumbnailReady,
                         object: nil,
@@ -142,7 +202,7 @@ final class ThumbnailStore {
     private func captureOnce(windowID: CGWindowID, pointSize: CGSize, forceRefresh: Bool) async throws -> NSImage? {
         let content = try await freshShareableContent(force: forceRefresh)
         guard let scWindow = content.windows.first(where: { $0.windowID == windowID }) else {
-            return Self.legacyCapture(windowID: windowID, pointSize: pointSize)
+            return Self.legacyCapture(windowID: windowID, pointSize: pointSize, maxPixels: quality.maxPixels)
         }
 
         let filter = SCContentFilter(desktopIndependentWindow: scWindow)
@@ -176,22 +236,23 @@ final class ThumbnailStore {
                 configuration: config
             )
         } catch {
-            if let fallback = Self.legacyCapture(windowID: windowID, pointSize: pointSize) {
+            if let fallback = Self.legacyCapture(windowID: windowID, pointSize: pointSize, maxPixels: quality.maxPixels) {
                 return fallback
             }
             throw error
         }
 
         let cropped = Self.maybeCropPadding(cgImage) ?? cgImage
+        let fitted = Self.downscale(cropped, maxPixels: quality.maxPixels) ?? cropped
         let displaySize = NSSize(
-            width: CGFloat(cropped.width) / scale,
-            height: CGFloat(cropped.height) / scale
+            width: CGFloat(fitted.width) / scale,
+            height: CGFloat(fitted.height) / scale
         )
-        return NSImage(cgImage: cropped, size: displaySize)
+        return NSImage(cgImage: fitted, size: displaySize)
     }
 
     /// Off-Space and some minimized windows miss SCK; CG still often has a last frame.
-    private static func legacyCapture(windowID: CGWindowID, pointSize: CGSize) -> NSImage? {
+    private static func legacyCapture(windowID: CGWindowID, pointSize: CGSize, maxPixels: CGFloat) -> NSImage? {
         guard let create = legacyCreateImage else { return nil }
         let options = CGWindowImageOption.boundsIgnoreFraming.rawValue | CGWindowImageOption.bestResolution.rawValue
         guard let unmanaged = create(
@@ -202,12 +263,34 @@ final class ThumbnailStore {
         ) else { return nil }
         let image = unmanaged.takeRetainedValue()
         guard image.width > 8, image.height > 8 else { return nil }
+        let fitted = downscale(image, maxPixels: maxPixels) ?? image
         let scale = backingScale(for: CGRect(origin: .zero, size: pointSize))
         let displaySize = NSSize(
-            width: CGFloat(image.width) / scale,
-            height: CGFloat(image.height) / scale
+            width: CGFloat(fitted.width) / scale,
+            height: CGFloat(fitted.height) / scale
         )
-        return NSImage(cgImage: image, size: displaySize)
+        return NSImage(cgImage: fitted, size: displaySize)
+    }
+
+    private static func downscale(_ image: CGImage, maxPixels: CGFloat) -> CGImage? {
+        let srcW = CGFloat(image.width)
+        let srcH = CGFloat(image.height)
+        let fit = min(1, maxPixels / max(srcW, srcH, 1))
+        guard fit < 0.999 else { return nil }
+        let outW = max(2, Int((srcW * fit).rounded()))
+        let outH = max(2, Int((srcH * fit).rounded()))
+        guard let ctx = CGContext(
+            data: nil,
+            width: outW,
+            height: outH,
+            bitsPerComponent: 8,
+            bytesPerRow: outW * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: outW, height: outH))
+        return ctx.makeImage()
     }
 
     private static let legacyCreateImage: (@convention(c) (CGRect, UInt32, CGWindowID, UInt32) -> Unmanaged<CGImage>?)? = {
@@ -234,14 +317,22 @@ final class ThumbnailStore {
     }
 
     private func icon(pid: pid_t, bundleID: String?) -> NSImage {
+        let key = bundleID ?? "pid:\(pid)"
+        if let cached = icons[key] { return cached }
+        let image: NSImage
         if let bundleID,
            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            return NSWorkspace.shared.icon(forFile: url.path)
+            image = NSWorkspace.shared.icon(forFile: url.path)
+        } else if let app = NSRunningApplication(processIdentifier: pid), let icon = app.icon {
+            image = icon
+        } else {
+            image = NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
         }
-        if let app = NSRunningApplication(processIdentifier: pid), let icon = app.icon {
-            return icon
+        if icons.count >= iconCap, let oldest = icons.keys.first {
+            icons.removeValue(forKey: oldest)
         }
-        return NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
+        icons[key] = image
+        return image
     }
 
     private static func backingScale(for frame: CGRect) -> CGFloat {
@@ -283,27 +374,49 @@ final class ThumbnailStore {
         let height = image.height
         guard width > 8, height > 8 else { return nil }
 
-        guard let ctx = CGContext(
-            data: nil,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: width * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let data = ctx.data else { return nil }
-        let ptr = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
+        let bpp = max(image.bitsPerPixel / 8, 1)
+        let row = image.bytesPerRow
+        let owned: UnsafeMutablePointer<UInt8>?
+        let ptr: UnsafePointer<UInt8>
+        let rowBytes: Int
+        let pixelBytes: Int
+        if bpp >= 4,
+           let data = image.dataProvider?.data,
+           let bytes = CFDataGetBytePtr(data),
+           CFDataGetLength(data) >= row * height {
+            owned = nil
+            ptr = bytes
+            rowBytes = row
+            pixelBytes = bpp
+        } else {
+            guard let ctx = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return nil }
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            guard let data = ctx.data else { return nil }
+            let drawn = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
+            owned = drawn
+            ptr = UnsafePointer(drawn)
+            rowBytes = width * 4
+            pixelBytes = 4
+            _ = ctx
+        }
 
         func isEmpty(_ x: Int, _ y: Int) -> Bool {
-            let i = (y * width + x) * 4
-            let r = Int(ptr[i]), g = Int(ptr[i + 1]), b = Int(ptr[i + 2]), a = Int(ptr[i + 3])
+            let i = y * rowBytes + x * pixelBytes
+            let r = Int(ptr[i]), g = Int(ptr[i + 1]), b = Int(ptr[i + 2])
+            let a = pixelBytes > 3 ? Int(ptr[i + 3]) : 255
             if a < 8 { return true }
             if r > 245 && g > 245 && b > 245 { return true }
             return false
         }
+        _ = owned
 
         var minX = 0, minY = 0, maxX = width - 1, maxY = height - 1
         let step = max(1, min(width, height) / 80)

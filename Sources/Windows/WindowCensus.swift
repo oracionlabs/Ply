@@ -437,7 +437,7 @@ enum WindowCensus {
             if window.windowID == largest.windowID { return window }
             let title = window.title.trimmingCharacters(in: .whitespacesAndNewlines)
             if title.isEmpty || title.caseInsensitiveCompare("Music") == .orderedSame {
-                return window.withTitle("Mini Player")
+                return window.withTitle(L10n.t("Mini Player"))
             }
             return window
         }

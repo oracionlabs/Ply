@@ -1,0 +1,3 @@
+"NSAccessibilityUsageDescription" = "Ginagamit ng Ply ng OracionLabs ang Accessibility para itaas ang window na pinili mo.";
+"NSAppleEventsUsageDescription" = "Ginagamit ng Ply ng OracionLabs ang Automation para itaas ang mga window ng Music, kasama ang Mini Player, kapag hindi nakikita ng Accessibility.";
+"NSScreenCaptureUsageDescription" = "Ginagamit lang ng Ply ng OracionLabs ang Screen Recording para sa preview ng window habang bukas ang switcher.";

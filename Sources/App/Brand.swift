@@ -3,8 +3,8 @@ import AppKit
 enum Brand {
     static let name = "Ply"
     static let company = "OracionLabs"
-    static let tagline = "⌘Tab for every window"
-    static let productLine = "A free OracionLabs product"
+    static var tagline: String { L10n.t("⌘Tab for every window") }
+    static var productLine: String { L10n.t("A free OracionLabs product") }
     static let siteURL = URL(string: "https://oracionlabs.com/ply/")!
     static let githubURL = URL(string: "https://github.com/oracionlabs/Ply")!
 

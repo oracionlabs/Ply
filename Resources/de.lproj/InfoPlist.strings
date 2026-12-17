@@ -1,0 +1,3 @@
+"NSAccessibilityUsageDescription" = "Ply von OracionLabs nutzt Bedienungshilfen, um genau das gewählte Fenster nach vorne zu holen.";
+"NSAppleEventsUsageDescription" = "Ply von OracionLabs nutzt Automation, um Musik-Fenster einschließlich Mini Player zu zeigen, wenn Bedienungshilfen sie nicht sehen.";
+"NSScreenCaptureUsageDescription" = "Ply von OracionLabs nutzt die Bildschirmaufnahme nur für Fenstervorschauen, solange der Umschalter offen ist.";

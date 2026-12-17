@@ -1,0 +1,3 @@
+"NSAccessibilityUsageDescription" = "OracionLabs 的 Ply 使用辅助功能，把你选中的窗口提到前面。";
+"NSAppleEventsUsageDescription" = "当辅助功能看不到音乐窗口（包括迷你播放器）时，OracionLabs 的 Ply 使用自动化把它们提到前面。";
+"NSScreenCaptureUsageDescription" = "OracionLabs 的 Ply 仅在切换器打开时使用屏幕录制来生成窗口预览。";

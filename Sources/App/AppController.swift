@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-final class AppController {
+final class AppController: NSObject, NSWindowDelegate {
     static let shared = AppController()
 
     let settings = SettingsStore()
@@ -13,7 +13,9 @@ final class AppController {
     private var didPromptCmdTab = false
     private var wakeObserver: NSObjectProtocol?
 
-    private init() {}
+    private override init() {
+        super.init()
+    }
 
     var hotkeyInstalled: Bool { carbon.isRegistered || eventTap.isInstalled }
     var carbonReady: Bool { carbon.isRegistered }
@@ -157,15 +159,30 @@ final class AppController {
         )
         let hosting = NSHostingController(rootView: root)
         let window = NSWindow(contentViewController: hosting)
-        window.title = "Ply Settings"
+        window.title = L10n.t("Ply Settings")
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.setContentSize(NSSize(width: 820, height: 600))
         window.minSize = NSSize(width: 720, height: 480)
         window.center()
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
         settingsWindow = window
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if window === settingsWindow {
+            window.contentViewController = nil
+            window.delegate = nil
+            settingsWindow = nil
+        }
+        if window === onboardingWindow {
+            window.contentViewController = nil
+            window.delegate = nil
+            onboardingWindow = nil
+        }
     }
 
     func showOnboarding() {
@@ -181,11 +198,12 @@ final class AppController {
         )
         let hosting = NSHostingController(rootView: root)
         let window = NSWindow(contentViewController: hosting)
-        window.title = "Welcome to Ply"
+        window.title = L10n.t("Welcome to Ply")
         window.styleMask = [.titled, .closable]
         window.setContentSize(NSSize(width: 480, height: 420))
         window.center()
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
         onboardingWindow = window

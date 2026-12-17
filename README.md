@@ -33,7 +33,7 @@ brew upgrade --cask ply
 
 ## Build from source
 
-Requires Command Line Tools (or Xcode) and macOS 15+ (Apple silicon).
+Requires Command Line Tools (or Xcode) and macOS 15+ on Apple silicon or Intel.
 
 ```bash
 ./build.sh

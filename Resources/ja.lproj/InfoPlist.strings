@@ -1,0 +1,3 @@
+"NSAccessibilityUsageDescription" = "OracionLabsのPlyは、選んだウインドウを前面に出すためにアクセシビリティを使います。";
+"NSAppleEventsUsageDescription" = "OracionLabsのPlyは、アクセシビリティから見えないミュージックのウインドウ（ミニプレーヤーを含む）を出すためにオートメーションを使います。";
+"NSScreenCaptureUsageDescription" = "OracionLabsのPlyは、スイッチャーを開いている間のウインドウプレビューにだけ画面収録を使います。";

@@ -1,0 +1,3 @@
+"NSAccessibilityUsageDescription" = "Ply de OracionLabs usa Accesibilidad para traer al frente la ventana que eliges.";
+"NSAppleEventsUsageDescription" = "Ply de OracionLabs usa Automatización para mostrar ventanas de Música, incluido el minirreproductor, cuando Accesibilidad no las ve.";
+"NSScreenCaptureUsageDescription" = "Ply de OracionLabs usa Grabación de pantalla solo para miniaturas de vista previa mientras el cambiador está abierto.";

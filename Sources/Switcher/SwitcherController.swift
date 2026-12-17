@@ -304,7 +304,9 @@ final class SwitcherController {
         PlyLog.write("commit \(target.appName)")
         WindowHistory.shared.record(target)
         rememberSearch()
+        let live = Set(censusWindows.map(\.windowID))
         thumbnails.cancelAll()
+        thumbnails.settle(live: live)
         panel.hide()
         resetState()
         onSessionEnded?()
@@ -533,7 +535,9 @@ final class SwitcherController {
         showWork?.cancel()
         showWork = nil
         pendingShow = false
+        let live = Set(censusWindows.map(\.windowID))
         thumbnails.cancelAll()
+        thumbnails.settle(live: live)
         panel.hide()
         let restore = originalFrontApp
         let snapshot = spaceSnapshot
@@ -572,11 +576,11 @@ final class SwitcherController {
     }
 
     private func currentHint() -> String {
-        var parts = ["W close  Q quit  M min  H hide  F full  X hide from Ply  ← → jump"]
-        parts.append(sessionCurrentSpaceOnly ? "[ all Spaces" : "[ this Space")
-        parts.append(sessionCurrentDisplayOnly ? "] all displays" : "] this display")
+        var parts = [L10n.t("W close  Q quit  M min  H hide  F full  X hide from Ply  ← → jump")]
+        parts.append(sessionCurrentSpaceOnly ? L10n.t("[ all Spaces") : L10n.t("[ this Space"))
+        parts.append(sessionCurrentDisplayOnly ? L10n.t("] all displays") : L10n.t("] this display"))
         if settings?.clickOutsideCancels == true {
-            parts.append("click outside cancels")
+            parts.append(L10n.t("click outside cancels"))
         }
         return parts.joined(separator: "  ·  ")
     }

@@ -6,6 +6,35 @@ final class SwitcherHUDPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+final class BareStripScrollView: NSScrollView {
+    override func tile() {
+        super.tile()
+        hideScrollers()
+    }
+
+    override func reflectScrolledClipView(_ cView: NSClipView) {
+        super.reflectScrolledClipView(cView)
+        hideScrollers()
+    }
+
+    override func flashScrollers() {
+        hideScrollers()
+    }
+
+    private func hideScrollers() {
+        hasHorizontalScroller = false
+        hasVerticalScroller = false
+        horizontalScroller?.isHidden = true
+        verticalScroller?.isHidden = true
+        horizontalScroller?.alphaValue = 0
+        verticalScroller?.alphaValue = 0
+        let frame = bounds
+        if contentView.frame != frame {
+            contentView.frame = frame
+        }
+    }
+}
+
 final class SwitcherPanel: NSObject, NSTextFieldDelegate {
     var onSelectIndex: ((Int) -> Void)?
     var onActivateIndex: ((Int) -> Void)?
@@ -24,12 +53,13 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
     private let contrastFill = NSView(frame: .zero)
     private let rootStack = NSStackView()
     private let searchField = NSTextField(string: "")
-    private let hintLabel = NSTextField(labelWithString: "W close  Q quit  M min  H hide  F full  X hide from Ply  ← → jump")
-    private let emptyLabel = NSTextField(labelWithString: "No matching windows")
+    private let hintLabel = NSTextField(labelWithString: L10n.t("W close  Q quit  M min  H hide  F full  X hide from Ply  ← → jump"))
+    private let emptyLabel = NSTextField(labelWithString: L10n.t("No matching windows"))
     private let grid = NSStackView()
+    private let stripScroll = BareStripScrollView()
     private let heroStack = NSStackView()
-    private let heroTitle = NSTextField(labelWithString: "")
-    private let heroSubtitle = NSTextField(labelWithString: "")
+    private let heroTitle = NSTextField(labelWithString: L10n.t(""))
+    private let heroSubtitle = NSTextField(labelWithString: L10n.t(""))
     private let heroPreview = NSImageView()
     private let windowChipRow = NSStackView()
     private var tileViews: [NSView] = []
@@ -59,7 +89,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = false
         panel.setAccessibilityRole(.group)
-        panel.setAccessibilityLabel("Ply window switcher")
+        panel.setAccessibilityLabel(L10n.t("Ply window switcher"))
 
         chrome.material = .hudWindow
         chrome.blendingMode = .behindWindow
@@ -73,7 +103,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         contrastFill.frame = chrome.bounds
         chrome.addSubview(contrastFill, positioned: .below, relativeTo: nil)
 
-        searchField.placeholderString = "Search windows…"
+        searchField.placeholderString = L10n.t("Search windows…")
         searchField.font = .systemFont(ofSize: 15, weight: .medium)
         searchField.isBordered = true
         searchField.isBezeled = true
@@ -84,13 +114,28 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         searchField.isEditable = true
         searchField.isSelectable = true
         searchField.setAccessibilityRole(.textField)
-        searchField.setAccessibilityLabel("Search windows")
-        searchField.setAccessibilityHelp("Type to filter. Input methods can compose here.")
+        searchField.setAccessibilityLabel(L10n.t("Search windows"))
+        searchField.setAccessibilityHelp(L10n.t("Type to filter. Input methods can compose here."))
 
         hintLabel.font = .systemFont(ofSize: 11, weight: .semibold)
         hintLabel.textColor = .secondaryLabelColor
         hintLabel.alignment = .center
-        hintLabel.setAccessibilityLabel("Switcher shortcuts")
+        hintLabel.lineBreakMode = .byTruncatingTail
+        hintLabel.maximumNumberOfLines = 2
+        hintLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        hintLabel.setAccessibilityLabel(L10n.t("Switcher shortcuts"))
+
+        stripScroll.drawsBackground = false
+        stripScroll.borderType = .noBorder
+        stripScroll.hasHorizontalScroller = false
+        stripScroll.hasVerticalScroller = false
+        stripScroll.autohidesScrollers = true
+        stripScroll.scrollerStyle = .overlay
+        stripScroll.horizontalScrollElasticity = .allowed
+        stripScroll.verticalScrollElasticity = .none
+        stripScroll.translatesAutoresizingMaskIntoConstraints = false
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        stripScroll.documentView = grid
 
         emptyLabel.font = .systemFont(ofSize: 13, weight: .medium)
         emptyLabel.textColor = .secondaryLabelColor
@@ -134,7 +179,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         brandMark.textColor = .tertiaryLabelColor
         brandMark.alignment = .center
         brandMark.isSelectable = false
-        brandMark.setAccessibilityLabel("\(Brand.name) from \(Brand.company)")
+        brandMark.setAccessibilityLabel(L10n.t("%@ from %@", Brand.name, Brand.company))
 
         rootStack.orientation = .vertical
         rootStack.alignment = .centerX
@@ -144,7 +189,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         rootStack.addArrangedSubview(searchField)
         rootStack.addArrangedSubview(hintLabel)
         rootStack.addArrangedSubview(emptyLabel)
-        rootStack.addArrangedSubview(grid)
+        rootStack.addArrangedSubview(stripScroll)
         rootStack.addArrangedSubview(heroStack)
         rootStack.addArrangedSubview(brandMark)
         chrome.addSubview(rootStack)
@@ -156,6 +201,13 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
             rootStack.bottomAnchor.constraint(equalTo: chrome.bottomAnchor),
             searchField.widthAnchor.constraint(greaterThanOrEqualToConstant: 280),
             searchField.heightAnchor.constraint(equalToConstant: 28),
+            hintLabel.widthAnchor.constraint(lessThanOrEqualTo: rootStack.widthAnchor, constant: -36),
+            stripScroll.widthAnchor.constraint(equalTo: rootStack.widthAnchor, constant: -36),
+            grid.leadingAnchor.constraint(equalTo: stripScroll.contentView.leadingAnchor),
+            grid.topAnchor.constraint(equalTo: stripScroll.contentView.topAnchor),
+            grid.heightAnchor.constraint(greaterThanOrEqualTo: stripScroll.contentView.heightAnchor),
+            grid.widthAnchor.constraint(greaterThanOrEqualTo: stripScroll.contentView.widthAnchor),
+            windowChipRow.widthAnchor.constraint(lessThanOrEqualTo: rootStack.widthAnchor, constant: -36),
         ])
 
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
@@ -173,8 +225,11 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         searchText: String
     ) {
         self.settings = settings
+        if panel.contentView == nil {
+            panel.contentView = chrome
+        }
         rebuild(entries: entries, selection: selection, store: store, settings: settings, searchText: searchText)
-        positionOnPointerScreen()
+        fitPanelToScreen()
         applyContrast()
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -196,6 +251,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
             || searchField.stringValue != searchText
         if needsRebuild {
             rebuild(entries: entries, selection: selection, store: store, settings: settings, searchText: searchText)
+            fitPanelToScreen()
             return
         }
         applySelection(entries: entries, selection: selection, store: store, settings: settings)
@@ -243,9 +299,12 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
     func hide() {
         panel.orderOut(nil)
         clearTiles()
+        heroPreview.image = nil
         searchField.stringValue = ""
         searchField.isHidden = false
         heroStack.isHidden = true
+        // Drop the window backing store while the HUD is closed.
+        panel.contentView = nil
     }
 
     func setHint(_ text: String) {
@@ -288,6 +347,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         applyContrast()
         emptyLabel.isHidden = !entries.isEmpty
         grid.isHidden = entries.isEmpty
+        stripScroll.isHidden = entries.isEmpty
 
         let screen = Self.activeScreen()
         let style = settings.style
@@ -369,7 +429,16 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
             index = end
         }
 
-        panel.setContentSize(NSSize(width: layout.panelWidth, height: layout.panelHeight))
+        let maxW = max(screen.visibleFrame.width - 48, 320)
+        let maxH = max(screen.visibleFrame.height - 48, 240)
+        panel.setContentSize(NSSize(
+            width: min(layout.panelWidth, maxW),
+            height: min(layout.panelHeight, maxH)
+        ))
+        panel.layoutIfNeeded()
+        let contentH = max(grid.fittingSize.height, layout.tileHeight)
+        let cap = max(min(layout.panelHeight - 96, maxH - 120), layout.tileHeight)
+        sizeStrip(height: min(contentH, cap))
     }
 
     private func rebuildNative(
@@ -386,10 +455,28 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         grid.spacing = 10
         rootStack.edgeInsets = NSEdgeInsets(top: 18, left: 22, bottom: 18, right: 22)
 
-        let chip: CGFloat = settings.tileSize == .large ? 72 : (settings.tileSize == .small ? 52 : 64)
-        let maxStripW = min(screen.visibleFrame.width - 80, 980)
-        let previewW = min(maxStripW - 8, 720)
-        let previewH = previewW * 0.42
+        let preferredChip: CGFloat = settings.tileSize == .large ? 72 : (settings.tileSize == .small ? 52 : 64)
+        let maxStripW = min(screen.visibleFrame.width - 48, 980)
+        let previewW = min(maxStripW - 44, 720)
+        let count = max(entries.count, 1)
+        var spacing: CGFloat = count > 8 ? 6 : 10
+        let titleExtra: CGFloat = settings.showTitles ? 44 : 16
+        let stripInner = max(maxStripW - 48, 240)
+        var chipW = preferredChip + titleExtra
+        let gaps = CGFloat(max(count - 1, 0))
+        if CGFloat(count) * chipW + gaps * spacing > stripInner {
+            spacing = min(spacing, 4)
+            chipW = max(32, floor((stripInner - gaps * spacing) / CGFloat(count)))
+        }
+        grid.spacing = spacing
+        let chipTitles = settings.showTitles && chipW >= 72
+        let chip = min(preferredChip, max(28, chipW - (chipTitles ? 16 : 8)))
+        let stripH = chip + (chipTitles ? 34 : 10)
+        let chipsH: CGFloat = 36
+        let searchH: CGFloat = searchVisible ? 58 : 0
+        let maxPanelH = max(screen.visibleFrame.height - 48, 240)
+        let reservedH = 18 + searchH + stripH + 12 + 40 + chipsH + 18 + (entries.isEmpty ? 28 : 0)
+        let previewH = min(previewW * 0.42, max(120, maxPanelH - reservedH))
 
         for (i, entry) in entries.enumerated() {
             let appChip = AppChipView(size: chip)
@@ -398,7 +485,8 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
                 icon: icon,
                 title: entry.appName,
                 selected: i == selection,
-                count: entry.windowCount
+                count: entry.windowCount,
+                showsTitle: chipTitles
             )
             let captured = i
             appChip.onHover = { [weak self] in
@@ -412,9 +500,8 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
             appChip.onZoom = { [weak self] in self?.onZoomAction?(captured) }
             grid.addArrangedSubview(appChip)
             tileViews.append(appChip)
-            let chipW = chip + (settings.showTitles ? 44 : 16)
             let w = appChip.widthAnchor.constraint(equalToConstant: chipW)
-            let h = appChip.heightAnchor.constraint(equalToConstant: chip + (settings.showTitles ? 36 : 8))
+            let h = appChip.heightAnchor.constraint(equalToConstant: stripH)
             w.isActive = true
             h.isActive = true
             sizeConstraints.append(contentsOf: [w, h])
@@ -428,13 +515,12 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
 
         applySelection(entries: entries, selection: selection, store: store, settings: settings)
 
-        let stripH = chip + (settings.showTitles ? 44 : 16)
-        let chipsH: CGFloat = 36
-        let searchH: CGFloat = searchVisible ? 58 : 0
-        let chipStride = chip + (settings.showTitles ? 54 : 26)
-        let panelW = min(max(CGFloat(max(entries.count, 1)) * chipStride + 44, previewW + 44), maxStripW)
-        let panelH = 18 + searchH + stripH + 12 + 40 + previewH + chipsH + 18 + (entries.isEmpty ? 28 : 0)
+        let contentW = CGFloat(count) * chipW + CGFloat(max(count - 1, 0)) * spacing + 48
+        let panelW = min(max(contentW, previewW + 44), maxStripW)
+        let panelH = min(reservedH + previewH, maxPanelH)
         panel.setContentSize(NSSize(width: panelW, height: panelH))
+        sizeStrip(height: stripH)
+        scrollSelectedChip(selection)
     }
 
     private func applySelection(
@@ -452,7 +538,8 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
                     icon: store.icon(for: entries[i].focused),
                     title: entries[i].appName,
                     selected: i == selection,
-                    count: entries[i].windowCount
+                    count: entries[i].windowCount,
+                    showsTitle: chip.showsTitle
                 )
             }
 
@@ -462,7 +549,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
             heroTitle.stringValue = DisplayInfo.switcherTitle(for: window, among: siblings)
             heroTitle.isHidden = !settings.showTitles
             if entry.windowCount > 1 {
-                heroSubtitle.stringValue = "\(entry.windowCount) windows · ⌘` next window"
+                heroSubtitle.stringValue = L10n.t("%d windows · ⌘` next window", entry.windowCount)
                 heroSubtitle.isHidden = false
             } else {
                 heroSubtitle.stringValue = entry.appName
@@ -499,6 +586,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
             } else {
                 windowChipRow.isHidden = true
             }
+            scrollSelectedChip(selection)
             return
         }
 
@@ -533,10 +621,42 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
     }
 
     private func positionOnPointerScreen() {
+        fitPanelToScreen()
+    }
+
+    private func fitPanelToScreen() {
         let screen = Self.activeScreen()
-        let visible = screen.visibleFrame
-        let size = panel.frame.size
-        panel.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
+        let visible = screen.visibleFrame.insetBy(dx: 16, dy: 16)
+        panel.layoutIfNeeded()
+        var size = panel.frame.size
+        let width = min(max(size.width, 280), visible.width)
+        let height = min(max(size.height, 160), visible.height)
+        if abs(width - size.width) > 0.5 || abs(height - size.height) > 0.5 {
+            panel.setContentSize(NSSize(width: width, height: height))
+            size = panel.frame.size
+        }
+        let x = min(max(visible.midX - size.width / 2, visible.minX), visible.maxX - size.width)
+        let y = min(max(visible.midY - size.height / 2, visible.minY), visible.maxY - size.height)
+        panel.setFrameOrigin(NSPoint(x: x, y: y))
+    }
+
+    private func sizeStrip(height: CGFloat) {
+        let stale = sizeConstraints.filter { ($0.firstItem as? NSScrollView) === stripScroll }
+        NSLayoutConstraint.deactivate(stale)
+        sizeConstraints.removeAll { ($0.firstItem as? NSScrollView) === stripScroll }
+        let heightConstraint = stripScroll.heightAnchor.constraint(equalToConstant: height)
+        heightConstraint.isActive = true
+        sizeConstraints.append(heightConstraint)
+        stripScroll.hasHorizontalScroller = false
+        stripScroll.hasVerticalScroller = false
+    }
+
+    private func scrollSelectedChip(_ selection: Int) {
+        guard tileViews.indices.contains(selection) else { return }
+        stripScroll.layoutSubtreeIfNeeded()
+        let chip = tileViews[selection]
+        let rect = chip.convert(chip.bounds, to: grid)
+        stripScroll.contentView.scrollToVisible(rect.insetBy(dx: -12, dy: 0))
     }
 
     static func activeScreen() -> NSScreen {
@@ -639,12 +759,13 @@ final class AppChipView: NSView {
     var onZoom: (() -> Void)?
 
     private let iconView = NSImageView()
-    private let titleLabel = NSTextField(labelWithString: "")
-    private let countBadge = NSTextField(labelWithString: "")
+    private let titleLabel = NSTextField(labelWithString: L10n.t(""))
+    private let countBadge = NSTextField(labelWithString: L10n.t(""))
     private let size: CGFloat
     private var tracking: NSTrackingArea?
     private var selected = false
     private var hovered = false
+    private(set) var showsTitle = true
 
     init(size: CGFloat) {
         self.size = size
@@ -660,6 +781,7 @@ final class AppChipView: NSView {
         titleLabel.alignment = .center
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         countBadge.font = .systemFont(ofSize: 10, weight: .bold)
         countBadge.textColor = .white
@@ -682,7 +804,8 @@ final class AppChipView: NSView {
         NSLayoutConstraint.activate([
             iconView.widthAnchor.constraint(equalToConstant: size),
             iconView.heightAnchor.constraint(equalToConstant: size),
-            titleLabel.widthAnchor.constraint(equalToConstant: size + 36),
+            titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: size + 36),
+            titleLabel.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -8),
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
             countBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 16),
@@ -692,10 +815,10 @@ final class AppChipView: NSView {
         ])
 
         let menu = NSMenu()
-        menu.addItem(withTitle: "Close Window", action: #selector(menuClose), keyEquivalent: "")
-        menu.addItem(withTitle: "Minimize", action: #selector(menuMinimize), keyEquivalent: "")
-        menu.addItem(withTitle: "Zoom", action: #selector(menuZoom), keyEquivalent: "")
-        menu.addItem(withTitle: "Hide from Ply", action: #selector(menuHideFromSwitcher), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.t("Close Window"), action: #selector(menuClose), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.t("Minimize"), action: #selector(menuMinimize), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.t("Zoom"), action: #selector(menuZoom), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.t("Hide from Ply"), action: #selector(menuHideFromSwitcher), keyEquivalent: "")
         for item in menu.items { item.target = self }
         self.menu = menu
     }
@@ -708,10 +831,12 @@ final class AppChipView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(icon: NSImage, title: String, selected: Bool, count: Int) {
+    func configure(icon: NSImage, title: String, selected: Bool, count: Int, showsTitle: Bool = true) {
         self.selected = selected
+        self.showsTitle = showsTitle
         iconView.image = icon
         titleLabel.stringValue = title
+        titleLabel.isHidden = !showsTitle
         let extra = count > 1 ? ", \(count) windows" : ""
         setAccessibilityLabel("\(title)\(extra)")
         setAccessibilitySelected(selected)
@@ -766,7 +891,7 @@ final class AppChipView: NSView {
 
 final class WindowPillView: NSView {
     var onClick: (() -> Void)?
-    private let label = NSTextField(labelWithString: "")
+    private let label = NSTextField(labelWithString: L10n.t(""))
     private var tracking: NSTrackingArea?
     private var selected = false
     private var hovered = false
@@ -854,11 +979,11 @@ final class TileView: NSView {
 
     private let preview = NSImageView()
     private let placeholder = NSView()
-    private let hintLabel = NSTextField(labelWithString: "Loading…")
+    private let hintLabel = NSTextField(labelWithString: L10n.t("Loading…"))
     private let iconBadge = NSImageView()
-    private let titleLabel = NSTextField(labelWithString: "")
-    private let statusBadge = NSTextField(labelWithString: "")
-    private let countBadge = NSTextField(labelWithString: "")
+    private let titleLabel = NSTextField(labelWithString: L10n.t(""))
+    private let statusBadge = NSTextField(labelWithString: L10n.t(""))
+    private let countBadge = NSTextField(labelWithString: L10n.t(""))
     private let style: SwitcherStyle
     private var tracking: NSTrackingArea?
     private var selected = false
@@ -963,10 +1088,10 @@ final class TileView: NSView {
         }
 
         let menu = NSMenu()
-        menu.addItem(withTitle: "Close Window", action: #selector(menuClose), keyEquivalent: "")
-        menu.addItem(withTitle: "Minimize", action: #selector(menuMinimize), keyEquivalent: "")
-        menu.addItem(withTitle: "Zoom", action: #selector(menuZoom), keyEquivalent: "")
-        menu.addItem(withTitle: "Hide from Ply", action: #selector(menuHideFromSwitcher), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.t("Close Window"), action: #selector(menuClose), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.t("Minimize"), action: #selector(menuMinimize), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.t("Zoom"), action: #selector(menuZoom), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.t("Hide from Ply"), action: #selector(menuHideFromSwitcher), keyEquivalent: "")
         for item in menu.items { item.target = self }
         self.menu = menu
     }
@@ -1014,7 +1139,7 @@ final class TileView: NSView {
                 preview.image = icon
                 preview.alphaValue = 0.4
                 placeholder.isHidden = true
-                hintLabel.stringValue = "Loading…"
+                hintLabel.stringValue = L10n.t("Loading…")
                 hintLabel.isHidden = false
             } else if window.minimized || window.hidden || window.onOtherSpace {
                 preview.image = icon
