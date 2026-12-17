@@ -303,14 +303,15 @@ struct SettingsView: View {
             settingsCard(title: "Tips", subtitle: nil) {
                 tipRow("\(store.takeoverChord.display) / ⇧", "Cycle apps (or windows if ungrouped)")
                 tipRow("\(store.takeoverChord.display.dropLast(HotkeyChord.keyName(store.takeoverChord.keyCode).count))\(store.withinAppDisplay)", "Next window inside the selected app")
-                tipRow("Type while open", "Filter by app, profile, or title")
+                tipRow("Type while open", "Filter by app, profile, or title. A CJK keyboard types into search until composition starts")
                 tipRow("W / Q / M / H", "Close, quit, minimize, hide — Shift types the letter")
                 tipRow("F / X", "Toggle fullscreen, hide this window from Ply")
                 tipRow("1 – 9", "Jump to that tile while search is empty")
                 tipRow("← → ↑ ↓", "Move selection, including past the ninth tile")
                 tipRow("[ / ]", "Toggle current Space and current display while switching")
                 tipRow("⌘V", "Paste into search")
-                tipRow("Esc or click outside", "Cancel without switching")
+                tipRow("Esc", store.clickOutsideCancels ? "Cancel without switching. A click outside the panel also cancels" : "Cancel without switching")
+                tipRow("Space hop", store.livePreviewSwitchesSpace ? "Tab preview can switch to the target Space" : "Tab preview stays on this Space until you commit")
                 tipRow("Release modifiers", "Focus the highlighted window")
             }
         }

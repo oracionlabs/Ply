@@ -201,11 +201,19 @@ final class SettingsStore: ObservableObject {
             return true
         }
         if hiddenWindows.contains(window.hideKey) { return true }
-        // Window ids change after the app relaunches; keep the hide by app + title.
+        // Older hides stored app + title only. New hides also keep size so two Music windows stay distinct.
         return hiddenWindows.contains { entry in
-            let parts = entry.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
-            guard parts.first?.hasPrefix("id:") == true, parts.count >= 3 else { return false }
-            return parts[1] == window.appName && parts[2].caseInsensitiveCompare(window.title) == .orderedSame
+            let parts = entry.split(separator: "|", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+            if parts.first?.hasPrefix("id:") == true, parts.count >= 3 {
+                let sameTitle = parts[1] == window.appName && parts[2].caseInsensitiveCompare(window.title) == .orderedSame
+                guard sameTitle else { return false }
+                if parts.count >= 4 { return parts[3] == window.hideSize }
+                return true
+            }
+            if parts.count >= 4 {
+                return entry == window.hideKey
+            }
+            return false
         }
     }
 
@@ -224,17 +232,15 @@ final class SettingsStore: ObservableObject {
             guard !entry.hasPrefix("id:") else { return false }
             let parts = entry.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
             guard parts.count >= 3 else { return true }
-            let title = parts[2]
             return !records.contains { record in
-                let rec = record.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
-                return rec.count >= 3 && rec[2].caseInsensitiveCompare(title) == .orderedSame
+                hideEntriesMatch(record, entry)
             }
         }
         return records + extras
     }
 
     func hiddenWindowLabel(_ entry: String) -> String {
-        let parts = entry.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+        let parts = entry.split(separator: "|", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
         if parts.first?.hasPrefix("id:") == true, parts.count >= 3 {
             return "\(parts[1]) — \(parts[2])"
         }
@@ -268,17 +274,20 @@ final class SettingsStore: ObservableObject {
     }
 
     func unhideWindow(_ key: String) {
-        let title: String? = {
-            let parts = key.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
-            return parts.count >= 3 ? parts[2] : nil
-        }()
         hiddenWindows.removeAll { entry in
-            if entry == key { return true }
-            guard let title else { return false }
-            let parts = entry.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
-            guard parts.count >= 3 else { return false }
-            return parts[2].caseInsensitiveCompare(title) == .orderedSame
+            entry == key || hideEntriesMatch(key, entry)
         }
+    }
+
+    private func hideEntriesMatch(_ a: String, _ b: String) -> Bool {
+        let left = a.split(separator: "|", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+        let right = b.split(separator: "|", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+        guard left.count >= 3, right.count >= 3 else { return false }
+        let leftTitle = left[2]
+        let rightTitle = right[2]
+        guard leftTitle.caseInsensitiveCompare(rightTitle) == .orderedSame else { return false }
+        if left.count >= 4, right.count >= 4 { return left[3] == right[3] }
+        return true
     }
 
     func resetShortcuts() {

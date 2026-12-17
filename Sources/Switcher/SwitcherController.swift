@@ -359,7 +359,7 @@ final class SwitcherController {
         let window = entries[selection].focused
         settings.hideWindow(window)
         PlyLog.write("hid from switcher \(window.appName) “\(window.title)”")
-        censusWindows.removeAll { $0.hideKey == window.hideKey || $0.windowID == window.windowID }
+        censusWindows.removeAll { $0.windowID == window.windowID && $0.pid == window.pid }
         applySessionFilters()
         applySearch(searchText)
         if entries.isEmpty { cancel() }

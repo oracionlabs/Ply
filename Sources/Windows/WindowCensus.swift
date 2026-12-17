@@ -130,8 +130,6 @@ enum WindowCensus {
                 screenName: DisplayInfo.name(for: frame),
                 axElement: axWindow
             )
-            if settings.isWindowHidden(model) { continue }
-
             seen.insert(windowID)
             results.append(model)
         }
@@ -183,7 +181,6 @@ enum WindowCensus {
                         screenName: DisplayInfo.name(for: frame),
                         axElement: axWindow
                     )
-                    if settings.isWindowHidden(model) { continue }
                     seen.insert(liveID)
                     results.append(model)
                 }
@@ -240,7 +237,6 @@ enum WindowCensus {
                         screenName: DisplayInfo.name(for: axFrame(axWindow)),
                         axElement: axWindow
                     )
-                    if settings.isWindowHidden(model) { continue }
                     results.append(model)
                 }
             }
@@ -249,6 +245,8 @@ enum WindowCensus {
         let beforeDedupe = results.count
         results = collapseNoisyApps(results)
         results = dedupe(results)
+        results = nameMiniPlayers(results)
+        results.removeAll { settings.isWindowHidden($0) }
         PlyLog.write(
             "census: \(results.count) (from \(beforeDedupe), spaces=\(settings.includeOtherSpaces) displayOnly=\(displayOnly) front=\(forceFrontApp))"
         )
@@ -429,6 +427,22 @@ enum WindowCensus {
             && abs(a.minY - b.minY) <= 24
     }
 
+    private static func nameMiniPlayers(_ windows: [WindowModel]) -> [WindowModel] {
+        let music = windows.filter { ($0.bundleID ?? "") == "com.apple.Music" || $0.appName.caseInsensitiveCompare("Music") == .orderedSame }
+        guard music.count >= 2 else { return windows }
+        let largest = music.max { ($0.frame.width * $0.frame.height) < ($1.frame.width * $1.frame.height) }
+        guard let largest else { return windows }
+        return windows.map { window in
+            guard music.contains(where: { $0.windowID == window.windowID && $0.pid == window.pid }) else { return window }
+            if window.windowID == largest.windowID { return window }
+            let title = window.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if title.isEmpty || title.caseInsensitiveCompare("Music") == .orderedSame {
+                return window.withTitle("Mini Player")
+            }
+            return window
+        }
+    }
+
     static func resolveAXWindow(for window: WindowModel) -> AXUIElement? {
         if let existing = window.axElement {
             var liveID: CGWindowID = 0
@@ -506,7 +520,7 @@ enum WindowCensus {
         }
 
         if !frame.isEmpty {
-            let framed = windows.filter { framesLikelySameWindow(axFrame($0), frame) }
+            let framed = windows.filter { framesLikelySameWindow(axFrame($0), frame) && similarSize(axFrame($0), frame) }
             if framed.count == 1 { return framed[0] }
             if !title.isEmpty, let match = framed.first(where: { axString($0, kAXTitleAttribute) == title }) {
                 return match
@@ -518,8 +532,11 @@ enum WindowCensus {
             if titled.count == 1 { return titled[0] }
         }
 
-        // Only fall back when the app truly has a single window.
-        return windows.count == 1 ? windows[0] : nil
+        // Only fall back when the app truly has a single window of this size.
+        if windows.count == 1, similarSize(axFrame(windows[0]), frame) || frame.isEmpty {
+            return windows[0]
+        }
+        return nil
     }
 
     private static func axFrame(_ element: AXUIElement) -> CGRect {

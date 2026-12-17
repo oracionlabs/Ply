@@ -20,6 +20,7 @@ utility inspired by AltTab-style UX — not a fork, not affiliated.
 | Input Monitoring | ⌘Tab event tap |
 | Accessibility | Focus / close / minimize / zoom |
 | Screen Recording | Thumbnail stills |
+| Automation | Raise Music windows, including Mini Player |
 
 ## Public release notes
 

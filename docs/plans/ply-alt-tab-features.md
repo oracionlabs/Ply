@@ -2,7 +2,7 @@
 
 Clean-room OracionLabs window switcher. Gesture/UX inspiration only — not a fork of AltTab (GPL-3.0).
 
-## Status — v1.1.10 (public free)
+## Status — v1.1.11 (public free)
 
 | Feature | Status |
 | --- | --- |
@@ -62,6 +62,9 @@ Clean-room OracionLabs window switcher. Gesture/UX inspiration only — not a fo
 | Mini-player windows stay listed | Done |
 | Click-outside toggle | Done |
 | Optional Space hop while previewing | Done |
+| Music windows raise without AX | Done |
+| Mini Player tile label | Done |
+| Hide-from-Ply keeps same-title windows distinct | Done |
 | Sparkle + Apple notarization | Skipped — Homebrew updates instead |
 | Full i18n | Deferred |
 

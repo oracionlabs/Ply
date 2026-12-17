@@ -16,12 +16,34 @@ struct WindowModel: Identifiable, Hashable {
     let screenName: String?
     let axElement: AXUIElement?
 
+    var hideSize: String {
+        "\(Int(frame.width.rounded()))x\(Int(frame.height.rounded()))"
+    }
+
     var hideKey: String {
-        "\(bundleID ?? "pid:\(pid)")|\(profileName ?? "")|\(title.lowercased())"
+        "\(bundleID ?? "pid:\(pid)")|\(profileName ?? "")|\(title.lowercased())|\(hideSize)"
     }
 
     var hideRecord: String {
-        "id:\(windowID)|\(appName)|\(title)"
+        "id:\(windowID)|\(appName)|\(title)|\(hideSize)"
+    }
+
+    func withTitle(_ title: String) -> WindowModel {
+        WindowModel(
+            windowID: windowID,
+            pid: pid,
+            bundleID: bundleID,
+            appName: appName,
+            title: title,
+            frame: frame,
+            minimized: minimized,
+            hidden: hidden,
+            onOtherSpace: onOtherSpace,
+            fullscreen: fullscreen,
+            profileName: profileName,
+            screenName: screenName,
+            axElement: axElement
+        )
     }
 
     var id: CGWindowID { windowID }

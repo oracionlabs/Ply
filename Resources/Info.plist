@@ -28,6 +28,8 @@
 	<true/>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>Ply by OracionLabs uses Accessibility to raise the exact window you select.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Ply by OracionLabs uses Automation to raise Music windows, including Mini Player, when Accessibility cannot see them.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

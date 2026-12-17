@@ -28,7 +28,7 @@ brew upgrade --cask ply
 1. Download the latest zip from [Releases](https://github.com/oracionlabs/Ply/releases).
 2. Move `Ply.app` into Applications.
 3. Right-click → **Open** the first time (not Apple-notarized yet).
-4. Enable **Input Monitoring**, **Accessibility**, and **Screen Recording**.
+4. Enable **Input Monitoring**, **Accessibility**, and **Screen Recording**. Allow **Automation** if macOS asks so Ply can raise Music’s Mini Player.
 5. Relaunch from the menu bar, then hold **⌘Tab**.
 
 ## Build from source
