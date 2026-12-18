@@ -27,6 +27,7 @@ final class AppController: NSObject, NSWindowDelegate {
         )
 
         WindowHistory.shared.start()
+        IMEKeyboardCache.start()
 
         carbon.onOpenAll = { [weak self] in self?.beginSession(frontAppOnly: false) }
         carbon.onOpenFrontApp = { [weak self] in self?.beginSession(frontAppOnly: true) }

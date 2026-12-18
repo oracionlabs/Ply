@@ -234,6 +234,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         panel.orderFrontRegardless()
         panel.makeKey()
         panel.makeFirstResponder(searchField)
+        refreshMarkedTextCache()
     }
 
     func update(
@@ -263,37 +264,27 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
 
     var searchText: String { searchField.stringValue }
 
+    /// Marked-text state is refreshed on the main thread only. Hotkey taps may read it.
+    private var markedTextCached = false
+
     func imeIsComposing() -> Bool {
-        if let editor = searchField.currentEditor() as? NSTextView, editor.hasMarkedText() {
-            return true
+        if Thread.isMainThread {
+            refreshMarkedTextCache()
         }
-        return false
+        return markedTextCached
+    }
+
+    func refreshMarkedTextCache() {
+        markedTextCached = (searchField.currentEditor() as? NSTextView)?.hasMarkedText() == true
     }
 
     static func usesCompositionInput() -> Bool {
-        imeIsComposingSource()
+        IMEKeyboardCache.isActive
     }
 
     /// Letter shortcuts stay available on a CJK keyboard until marked text appears.
     static func usesIMEKeyboard() -> Bool {
-        imeIsComposingSource()
-    }
-
-    private static func imeIsComposingSource() -> Bool {
-        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return false }
-        let ptr = TISGetInputSourceProperty(source, kTISPropertyInputSourceType)
-        let type = ptr.map { Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String } ?? ""
-        if type == (kTISTypeKeyboardInputMode as String) { return true }
-        let idPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceID)
-        let ident = idPtr.map { Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String } ?? ""
-        let lower = ident.lowercased()
-        return lower.contains("kotoeri")
-            || lower.contains("japanese")
-            || lower.contains("pinyin")
-            || lower.contains("zhuyin")
-            || lower.contains("hangul")
-            || lower.contains("korean")
-            || lower.contains("ime")
+        IMEKeyboardCache.isActive
     }
 
     func hide() {
@@ -305,6 +296,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
         heroStack.isHidden = true
         // Drop the window backing store while the HUD is closed.
         panel.contentView = nil
+        markedTextCached = false
     }
 
     func setHint(_ text: String) {
@@ -313,6 +305,7 @@ final class SwitcherPanel: NSObject, NSTextFieldDelegate {
     }
 
     func controlTextDidChange(_ obj: Notification) {
+        refreshMarkedTextCache()
         onSearchEdit?(searchField.stringValue)
     }
 
